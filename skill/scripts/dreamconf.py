@@ -1,4 +1,5 @@
 """Load .claude/dream.toml from the project root (the current directory). Every key is optional."""
+import datetime
 import re
 import tomllib
 from pathlib import Path
@@ -19,4 +20,21 @@ def load():
         "memory": ROOT / cfg.get("memory", "memory.md"),
         "log": ROOT / cfg.get("log", "logs/session-history.md"),
         "transcript_dirs": [pr / slug(ROOT) for pr in projects] + extra,
+        "memory_dirs": [pr / slug(ROOT) / "memory" for pr in projects],
     }
+
+
+DREAM_ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] dream \|", re.M)
+
+
+def last_dream(log_text):
+    """Date of the newest `## [YYYY-MM-DD] dream |` entry in the session log, or None."""
+    dates = DREAM_ENTRY.findall(log_text)
+    return max(datetime.date.fromisoformat(d) for d in dates) if dates else None
+
+
+def window_days(log_text, today=None):
+    """The skill's window: days since the last dream entry plus 1, or 8 when there is none."""
+    last = last_dream(log_text)
+    today = today or datetime.date.today()
+    return (today - last).days + 1 if last else 8

@@ -6,7 +6,10 @@ A Claude Code skill that keeps an agent's long-term memory honest. Run it once a
 2. checks each line of your injected memory file (`memory.md`) and Claude Code's auto-memory notes against that evidence,
 3. fixes lines that drifted (passed deadlines, finished tasks, dead paths, relative dates like "next Friday" turned absolute), demotes long or historical lines to an append-only log,
 4. promotes things you had to say twice into a feedback memory note,
-5. flags what it could not settle as one-word questions for you.
+5. writes the session-log entry for any session that changed files without logging itself,
+6. flags what it could not settle as one-word questions for you (at most 3 open; a flag unanswered for 7 days expires to the log).
+
+Each correction leaves a `Stale: "<phrase>"` line, and `stick_check.py` counts later sessions that still say it, so you can see whether corrections hold. A runner can call `transcript_digest.py --gate` first and skip the model pass (exit 3) when no session since the last run changed anything.
 
 Every edit names its evidence, and nothing is deleted: removed lines land verbatim in the log.
 
@@ -15,7 +18,8 @@ Every edit names its evidence, and nothing is deleted: removed lines land verbat
 ```
 skill/SKILL.md                    the skill (procedure and rules)
 skill/scripts/transcript_digest.py  compact digest of recent session transcripts
-skill/scripts/prune_memory.py     moves [RESOLVED]/[DONE] items and old session lines to the log
+skill/scripts/prune_memory.py     moves [RESOLVED]/[DONE] items, expired DREAM flags and old session lines to the log
+skill/scripts/stick_check.py      counts later sessions that repeat a corrected fact
 skill/scripts/dreamconf.py        reads .claude/dream.toml
 config.example.toml
 examples/dream-run, dream.service  headless runner + systemd unit
@@ -36,7 +40,7 @@ If you use several Claude Code accounts (`CLAUDE_CONFIG_DIR`), list every config
 
 ## Tests
 
-`python3 -m unittest discover tests` runs the pruner and the transcript digest on fixtures (resolved items and overflow move verbatim, a second prune is a no-op, tool results, subagent turns, and headless runs stay out of the digest).
+`python3 -m unittest discover tests` runs the pruner and the transcript digest on fixtures (resolved items and overflow move verbatim, a second prune is a no-op, tool results, subagent turns, and headless runs stay out of the digest), plus flag expiry, the `wrote:` lines and `--gate`, and the stick check.
 
 ## License
 

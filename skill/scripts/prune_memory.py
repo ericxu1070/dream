@@ -3,6 +3,7 @@
 import argparse
 import datetime
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -11,14 +12,24 @@ from pathlib import Path
 import dreamconf
 
 KEEP_SESSIONS = 10
+FLAG_TTL_DAYS = 7      # an unanswered DREAM flag older than this moves to the log and frees its slot
 MAX_LINES = 60
 MAX_BYTES = 12000
 SESSIONS = "## Recent sessions"
 RESOLVED_PREFIXES = ("- [RESOLVED", "- [DONE")
+FLAG = re.compile(r"^- DREAM (\d{4}-\d{2}-\d{2}):")
 
 
-def split_moves(lines):
-    """Return (kept_lines, resolved, overflow) for memory.md split on newlines."""
+def expired(line, today):
+    m = FLAG.match(line)
+    return bool(m) and (today - datetime.date.fromisoformat(m.group(1))).days > FLAG_TTL_DAYS
+
+
+def split_moves(lines, today=None):
+    """Return (kept_lines, resolved, overflow) for memory.md split on newlines.
+
+    `resolved` also takes DREAM flags left unanswered past FLAG_TTL_DAYS, marked `[EXPIRED]`."""
+    today = today or datetime.date.today()
     kept, resolved, overflow = [], [], []
     section = None
     sessions_seen = 0
@@ -33,6 +44,9 @@ def split_moves(lines):
                 continue
         elif section != SESSIONS and line.startswith(RESOLVED_PREFIXES):
             resolved.append(line)
+            continue
+        elif section != SESSIONS and expired(line, today):
+            resolved.append("- [EXPIRED unanswered] " + line[2:])
             continue
         kept.append(line)
     return kept, resolved, overflow
@@ -101,7 +115,8 @@ def main():
             present.add(line)
             fresh.append(line)
 
-    summary = f"moved {len(resolved)} resolved, {len(overflow)} session lines"
+    n_exp = sum(l.startswith("- [EXPIRED") for l in resolved)
+    summary = f"moved {len(resolved) - n_exp} resolved, {n_exp} expired flags, {len(overflow)} session lines"
     new_mem = "\n".join(kept)
     if a.dry_run:
         print(f"dry run: {summary} ({len(fresh)} new to log)")

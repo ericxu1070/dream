@@ -3,9 +3,16 @@
 set -uo pipefail
 PROJECT="${PROJECT:-$HOME/notes}"
 cd "$PROJECT" || exit 1
+# Skip the model pass when no session since the last run changed anything dream checks.
+python3 .claude/skills/dream/scripts/transcript_digest.py --gate
+if [[ $? -eq 3 ]]; then
+  python3 .claude/skills/dream/scripts/prune_memory.py
+  exit 0
+fi
 timeout 1800 claude -p "/dream" --model opus \
   --add-dir "$HOME/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')/memory" \
   --allowedTools "Skill" "Read" "Write" "Edit" "Glob" "Grep" \
     "Bash(date:*)" "Bash(ls:*)" "Bash(notify-send:*)" \
     "Bash(python3 .claude/skills/dream/scripts/prune_memory.py:*)" \
-    "Bash(python3 .claude/skills/dream/scripts/transcript_digest.py:*)"
+    "Bash(python3 .claude/skills/dream/scripts/transcript_digest.py:*)" \
+    "Bash(python3 .claude/skills/dream/scripts/stick_check.py:*)"
