@@ -12,7 +12,7 @@ Memory is layered. Each layer is smaller and more trusted than the one below it,
 | Injected | the memory file (`memory` in `.claude/dream.toml`, default `memory.md`), and the auto-memory index `<profile>/projects/<project>/memory/MEMORY.md` | every session |
 | Notes | the other files in that auto-memory folder | on recall |
 | Log | the session log (`log`, default `logs/session-history.md`) | on demand |
-| Transcripts | `<profile>/projects/<project>/*.jsonl` for every profile in `profiles` | via the digest script |
+| Transcripts | `<profile>/projects/<project>/*.jsonl` for every profile in `profiles`, plus the transcript dirs matching `worktrees` globs | via the digest script |
 
 A wrong line in the injected layer is trusted by every later session. This run finds those lines and fixes them from evidence in the lower layers.
 

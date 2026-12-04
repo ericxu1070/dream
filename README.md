@@ -32,7 +32,7 @@ cp ~/Projects/dream/config.example.toml .claude/dream.toml   # optional
 
 The project needs a memory file with `## Things to revisit` and `## Recent sessions` sections, and a session log whose entries start `## [YYYY-MM-DD] <type> | <title>`, newest first. Scripts run from the project root and use only the Python 3.11+ standard library.
 
-If you use several Claude Code accounts (`CLAUDE_CONFIG_DIR`), list every config dir under `profiles` so the digest sees all of their sessions.
+If you use several Claude Code accounts (`CLAUDE_CONFIG_DIR`), list every config dir under `profiles` so the digest sees all of their sessions. If you work in git worktrees of the project (Orca, `git worktree add`), list their paths as globs under `worktrees` (for example `["~/orca/workspaces/<repo>/*"]`): Claude Code files a worktree's sessions under the worktree's own path, so without it the digest misses them.
 
 ## Tests
 

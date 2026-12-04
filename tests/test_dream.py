@@ -94,5 +94,19 @@ class ConfTest(unittest.TestCase):
             self.assertIn(f"/x/.claudep/projects/{slug}", out)
 
 
+    def test_worktree_globs_add_their_transcript_dirs(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".claude").mkdir()
+            prof = Path(d, "prof")
+            for name in ("-ws-vault-fix-links", "-ws-vault-notes", "-ws-other-x"):
+                (prof / "projects" / name).mkdir(parents=True)
+            Path(d, ".claude", "dream.toml").write_text(f'profiles = ["{prof}"]\nworktrees = ["/ws/vault/*"]\n')
+            out = subprocess.run([sys.executable, "-c", "import dreamconf; print(dreamconf.load()['transcript_dirs'])"],
+                                 cwd=d, env={"PYTHONPATH": str(SCRIPTS)}, capture_output=True, text=True).stdout
+            self.assertIn("-ws-vault-fix-links", out)
+            self.assertIn("-ws-vault-notes", out)
+            self.assertNotIn("-ws-other-x", out)
+
+
 if __name__ == "__main__":
     unittest.main()
