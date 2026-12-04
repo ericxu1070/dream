@@ -9,7 +9,7 @@ A Claude Code skill that keeps an agent's long-term memory honest. Run it once a
 5. writes the session-log entry for any session that changed files without logging itself,
 6. flags what it could not settle as one-word questions for you (at most 3 open; a flag unanswered for 7 days expires to the log).
 
-Each correction leaves a `Stale: "<phrase>"` line, and `stick_check.py` counts later sessions that still say it, so you can see whether corrections hold. A runner can call `transcript_digest.py --gate` first and skip the model pass (exit 3) when no session since the last run changed anything.
+Each correction leaves a `Stale: "<phrase>"` line, and `stick_check.py` counts later sessions that still say it, so you can see whether corrections hold. A runner can call `transcript_digest.py --gate` first and skip the model pass (exit 3) when no session since the last run wrote inside the project or the auto-memory folder.
 
 Every edit names its evidence, and nothing is deleted: removed lines land verbatim in the log.
 

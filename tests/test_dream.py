@@ -112,6 +112,24 @@ class DigestTest(unittest.TestCase):
                                 "--days", "1", "--gate"], cwd=d, capture_output=True, text=True)
             self.assertEqual(r.returncode, 3, r.stdout)
 
+    def test_redirects_inside_heredocs_and_comparisons_are_not_writes(self):
+        cmd = "python3 - <<'EOF'\nif x > 5: print(a >= b)\nEOF\necho ok > out/report.md; f() -> int; a => b"
+        self.assertEqual(transcript_digest.redirect_targets(cmd), ["out/report.md"])
+
+    def test_auto_memory_change_with_no_writer_is_reported(self):
+        with tempfile.TemporaryDirectory() as d:
+            root, prof = Path(d, "proj"), Path(d, "prof")
+            slug = "".join(c if c.isalnum() else "-" for c in str(root.resolve()))
+            (root / ".claude").mkdir(parents=True)
+            (root / ".claude" / "dream.toml").write_text(f'profiles = ["{prof}"]\n')
+            mem = prof / "projects" / slug / "memory"; mem.mkdir(parents=True)
+            (mem / "note.md").write_text("x")
+            self.write_session(mem.parent, "a.jsonl", [self.user("hi"),
+                               self.tool("Bash", command='grep -l "note.md" *.jsonl 2>/dev/null'), self.asst("ok")])
+            out = run("transcript_digest.py", "--days", "1", cwd=root)
+            self.assertIn("auto-memory changed with no session writing it", out)
+            self.assertIn("note.md", out)
+
 
 class StickTest(unittest.TestCase):
     def test_stale_phrases_come_only_from_dream_entries(self):

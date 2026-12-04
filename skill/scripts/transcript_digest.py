@@ -56,7 +56,21 @@ def assistant_text(content):
 
 # Shell writes are only guessed: the target of a `>`/`>>` redirect or of `tee`. Scripts that open files
 # themselves are invisible here, so the command text is also kept for name matching (see `mentions`).
-REDIRECT = re.compile(r"""(?:>>?|\btee(?:\s+-a)?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>()]+))""")
+REDIRECT = re.compile(r"""(?:(?<![-=<>\d])>>?|\btee(?:\s+-a)?)\s*(?:"([^"]+)"|'([^']+)'|([^\s"'|;&<>()]+))""")
+HEREDOC = re.compile(r"""<<-?\s*['"]?(\w+)['"]?[^\n]*\n.*?^\s*\1\s*$""", re.S | re.M)
+PATHLIKE = re.compile(r"^[\w.~/-][\w .~/+-]*(?:/[\w .+-]+|\.\w{1,6})$")
+WRITE_WORDS = ("write", "sed -i", "open(", "cp ", "mv ")   # with the file name in the command: a likely write
+
+
+def redirect_targets(command):
+    """Guess the files a shell command writes: `>`/`>>`/`tee` targets outside heredoc bodies that look like paths."""
+    shell = HEREDOC.sub("", command)
+    out = []
+    for m in REDIRECT.finditer(shell):
+        t = next(g for g in m.groups() if g)
+        if not t.startswith(("/dev/", "&", "-")) and "$" not in t and PATHLIKE.match(t):
+            out.append(t)
+    return out
 
 
 def written_paths(content, commands=None):
@@ -75,10 +89,7 @@ def written_paths(content, commands=None):
         elif b.get("name") == "Bash" and isinstance(inp.get("command"), str):
             if commands is not None:
                 commands.append(inp["command"])
-            for m in REDIRECT.finditer(inp["command"]):
-                t = next(g for g in m.groups() if g)
-                if not t.startswith(("/dev/", "&")) and "$" not in t:
-                    out.append(t)
+            out.extend(redirect_targets(inp["command"]))
     return out
 
 
@@ -182,15 +193,17 @@ def main():
     files = [p for d in dirs if d.is_dir() for p in d.glob("*.jsonl") if p.stat().st_mtime >= cutoff]
     files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
 
-    sessions, all_writes, all_commands = [], set(), []
+    sessions, all_writes, all_commands, last_dream = [], set(), [], 0.0
     for p in files:
         writes = []
         ts, entries = parse_session(p, writes, all_commands)
         all_writes.update(str(Path(w).expanduser().resolve()) for w in writes)
         first = next((t for r, t in entries if r == "H"), None)
+        if first is not None and first.startswith("/dream"):
+            last_dream = max(last_dream, p.stat().st_mtime)
         if first is None or first.startswith(HEADLESS):
             continue
-        sessions.append((p.stem, ts, entries, writes))
+        sessions.append((p.stem, ts, entries, writes, p.stat().st_mtime))
 
     # Auto-memory files changed in the window that no session (headless dream runs included) wrote:
     # another writer, such as Claude Code's built-in auto-dream, is editing the same folder.
@@ -198,20 +211,28 @@ def main():
                           for d in ([] if a.project_dir else conf["memory_dirs"])
                          if d.is_dir() for m in d.glob("*.md")
                          if m.stat().st_mtime >= cutoff and str(m.resolve()) not in all_writes
-                         and not any(m.name in c for c in all_commands)}.values())
-    # Writes to the session log alone are routine refreshes (trackers, briefs) that dream has nothing to check.
-    log_path = str(conf["log"].resolve())
-    n_writing = sum(any(str(Path(w).expanduser().resolve()) != log_path for w in s[3]) for s in sessions)
+                         and not any(m.name in c and any(w in c for w in WRITE_WORDS)
+                                     for c in all_commands)}.values())
+    # The gate counts sessions active since the last /dream run that wrote inside the project (the session
+    # log alone excepted: routine refreshes) or the auto-memory folder. Other repos and ~/Documents do not count.
+    root, log_path = Path.cwd().resolve(), conf["log"].resolve()
+    mem_dirs = [d.resolve() for d in conf["memory_dirs"] if d.exists()]
+
+    def counts(w):
+        p = Path(w).expanduser()
+        p = (p if p.is_absolute() else root / p).resolve()
+        return p != log_path and (p.is_relative_to(root) or any(p.is_relative_to(d) for d in mem_dirs))
+    n_writing = sum(s[4] > last_dream and any(counts(w) for w in s[3]) for s in sessions)
 
     if a.gate:
-        print(f"window {a.days:g} days: {len(sessions)} sessions, {n_writing} wrote files, "
+        print(f"window {a.days:g} days: {len(sessions)} sessions, {n_writing} wrote project files since the last run, "
               f"{len(unexplained)} unexplained auto-memory changes")
         return 0 if n_writing or unexplained else 3
 
     footer_room = 120
     remaining = a.max_chars - footer_room
     blocks, truncated = [], 0
-    for i, (sid, ts, entries, writes) in enumerate(sessions):
+    for i, (sid, ts, entries, writes, _) in enumerate(sessions):
         budget = remaining // (len(sessions) - i)
         text, cut = render(sid, ts, entries, budget, writes)
         blocks.append(text)
