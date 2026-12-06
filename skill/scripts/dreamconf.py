@@ -21,6 +21,7 @@ def load():
         "log": ROOT / cfg.get("log", "logs/session-history.md"),
         "transcript_dirs": [pr / slug(ROOT) for pr in projects] + extra,
         "memory_dirs": [pr / slug(ROOT) / "memory" for pr in projects],
+        "briefs": cfg.get("briefs"),
     }
 
 
@@ -38,3 +39,10 @@ def window_days(log_text, today=None):
     last = last_dream(log_text)
     today = today or datetime.date.today()
     return (today - last).days + 1 if last else 8
+
+
+if __name__ == "__main__":
+    log = load()["log"]
+    for k, v in load().items():
+        print(f"{k}: {v}")
+    print("window_days:", window_days(log.read_text(encoding="utf-8")) if log.exists() else 8)

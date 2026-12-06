@@ -9,6 +9,7 @@ from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skill" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
+import check_run  # noqa: E402
 import prune_memory  # noqa: E402
 import stick_check  # noqa: E402
 import transcript_digest  # noqa: E402
@@ -176,6 +177,66 @@ class ConfTest(unittest.TestCase):
             self.assertIn("-ws-vault-fix-links", out)
             self.assertIn("-ws-vault-notes", out)
             self.assertNotIn("-ws-other-x", out)
+
+
+class CheckRunTest(unittest.TestCase):
+    LOG = "\n".join(["# Log", "", "## [2026-12-06] dream | memory consolidation", 'Stale: "due Jan 6 final"',
+                      "- moved: old fact line",
+                      "Tally: corrected 1, demoted 0, promoted 0, reverted 0, flagged 0, backfilled 0, recurred 0 "
+                      "(window 2 days, 3 sessions)", ""])
+
+    def test_clean_run_has_no_problems(self):
+        mem = "## Things to revisit\n- DREAM 2026-12-06: still on?\n- due 2026-12-11\n"
+        self.assertEqual(check_run.memory_problems(mem), [])
+        self.assertEqual(check_run.log_problems(self.LOG, "2026-12-06"), [])
+
+    def test_flag_cap_relative_dates_and_undated_flags(self):
+        mem = "\n".join(["## Things to revisit", *[f"- DREAM 2026-12-0{i}: q{i}?" for i in range(1, 5)],
+                          "- DREAM: no date?", "- submit it next Friday", "- [DONE] ship by tomorrow"])
+        p = " ".join(check_run.memory_problems(mem))
+        self.assertIn("4 open DREAM flags, cap 3", p)
+        self.assertIn('relative date "next Friday"', p)
+        self.assertIn("flag without a date", p)
+        self.assertNotIn("tomorrow", p)                          # resolved items are the pruner's
+
+    def test_missing_entry_bad_tally_and_long_stale_phrase(self):
+        self.assertIn("no `## [2026-12-07] dream", check_run.log_problems(self.LOG, "2026-12-07")[0])
+        bad = self.LOG.replace("recurred 0 ", "").replace('"due Jan 6 final"', '"x"')
+        p = " ".join(check_run.log_problems(bad, "2026-12-06"))
+        self.assertIn("exactly one tally line", p)
+        self.assertIn("has 1 words", p)
+
+    def test_lines_removed_without_landing_in_the_log_are_lost(self):
+        before = "# M\n- old fact line\n- deleted line\n- kept\n"
+        self.assertEqual(check_run.lost_lines(before, "# M\n- kept\n", self.LOG), ["- deleted line"])
+
+    def test_cli_exits_1_on_problems(self):
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "memory.md").write_text("- see you tomorrow\n")
+            Path(d, "log.md").write_text(self.LOG)
+            r = subprocess.run([sys.executable, str(SCRIPTS / "check_run.py"), "--memory", "memory.md",
+                                "--log", "log.md", "--date", "2026-12-06"], cwd=d, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("[1 problems]", r.stdout)
+
+
+class DocDriftTest(unittest.TestCase):
+    """SKILL.md and the runner name scripts and numbers that live in code; keep them in step."""
+    SKILL = (SCRIPTS.parent / "SKILL.md").read_text()
+
+    def test_every_script_named_exists(self):
+        import re
+        runner = (SCRIPTS.parents[1] / "examples" / "dream-run").read_text()
+        for name in set(re.findall(r"(\w+\.py)", self.SKILL + runner)):
+            self.assertTrue((SCRIPTS / name).exists(), name)
+
+    def test_numbers_in_the_skill_match_the_code(self):
+        self.assertIn(check_run.TALLY_FORMAT, self.SKILL)
+        self.assertIn("At most %d are open" % check_run.FLAG_CAP, self.SKILL)
+        self.assertIn("%d to %d word" % check_run.STALE_WORDS, self.SKILL)
+
+    def test_frontmatter_names_the_skill(self):
+        self.assertTrue(self.SKILL.startswith("---\nname: dream\ndescription: "))
 
 
 if __name__ == "__main__":
