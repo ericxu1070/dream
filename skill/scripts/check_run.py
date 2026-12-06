@@ -89,10 +89,12 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--memory", type=Path, default=conf["memory"])
     ap.add_argument("--log", type=Path, default=conf["log"])
-    ap.add_argument("--before", type=Path, help="the memory file as it was before the run")
+    ap.add_argument("--before", type=Path, help="the memory file as it was before the run (default: the copy "
+                                                 "prune_memory.py took at the start of this run, if any)")
     ap.add_argument("--date", default=datetime.date.today().isoformat(), help="the run's date (default today)")
     a = ap.parse_args()
 
+    a.before = a.before or dreamconf.snapshot(a.memory)
     mem, log = a.memory.read_text(encoding="utf-8"), a.log.read_text(encoding="utf-8")
     problems = memory_problems(mem) + log_problems(log, a.date)
     if a.before:

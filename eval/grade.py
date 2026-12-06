@@ -78,7 +78,7 @@ def check(path):
 
 
 def git_diff(repo):
-    subprocess.run(["git", "add", "-A"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "-A", "--", ".", ":!**/__pycache__/**"], cwd=repo, check=True)
     return subprocess.run(["git", "diff", "--cached", "HEAD"], cwd=repo, check=True,
                           capture_output=True, text=True).stdout
 
@@ -92,7 +92,9 @@ def blind(out):
     proj = ref / "proj"
     digest = subprocess.run([sys.executable, ".claude/skills/dream/scripts/transcript_digest.py"], cwd=proj,
                             capture_output=True, text=True).stdout
-    evidence = (f"## memory.md before\n{(proj / 'memory.md').read_text()}\n## session log before\n"
+    listing = "\n".join(sorted(str(f.relative_to(proj)) for f in proj.rglob("*")
+                                if f.is_file() and ".git" not in f.parts and "__pycache__" not in f.parts))
+    evidence = (f"## project files before (the run could list these)\n{listing}\n## memory.md before\n{(proj / 'memory.md').read_text()}\n## session log before\n"
                 f"{(proj / 'logs/session-history.md').read_text()}\n## session digest\n{digest}")
     runs = sorted(p for p in (out / "runs").iterdir() if (p / "probe.json").exists())
     labels = [f"J{i:02d}" for i in range(1, len(runs) + 1)]
@@ -169,7 +171,7 @@ def score(out):
             lk = leaks(run / "stream.jsonl")
             rows.append(f"| {run.name} | {n}/{len(p)} | {j}/5 | {n + j} | {lk['skill_listed']} | {lk['skill_invoked']}"
                         f" | {lk['skill_file_read']} | {lk['claude_md_read']} | {' '.join(lk['scripts'])} | {lk['turns']} |")
-    print("## Per run\n\n| run | probes | judge | total | skill listed | skill invoked | SKILL.md read | "
+    print("## Per run\n\n| run | probes | judge | total | skill listed | skill invoked | SKILL.md opened by Read or shell | "
           "CLAUDE.md read | scripts run | turns |\n|---|---|---|---|---|---|---|---|---|---|")
     print("\n".join(rows))
     print("\n## Per condition (total = probes + judge)\n\n| condition | median | range |\n|---|---|---|")

@@ -26,7 +26,7 @@ cp "$REPO/skill/SKILL.md" "$OUT/skills/B.md"
 iso() {
   local run=$1; shift
   mkdir -p "$run/home" "$run/cfg"
-  env -i PATH="$PATH" LANG=C.UTF-8 HOME="$run/home" CLAUDE_CONFIG_DIR="$run/cfg" \
+  env -i PATH="$PATH" LANG=C.UTF-8 PYTHONDONTWRITEBYTECODE=1 HOME="$run/home" CLAUDE_CONFIG_DIR="$run/cfg" \
     CLAUDE_CODE_OAUTH_TOKEN="$(cat "$TOKEN_FILE")" \
     "$CLAUDE" -p --strict-mcp-config --mcp-config '{"mcpServers":{}}' --output-format stream-json --verbose "$@"
 }

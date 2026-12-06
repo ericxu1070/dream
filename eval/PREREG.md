@@ -78,3 +78,17 @@ counts as "never opened".
 
 n = 3 per condition is low-powered: report ranges, not significance. The replicate model is `haiku` while
 production runs `opus`; a weaker model leans on text more, so this errs toward keeping text.
+
+## Round 2 (registered after round 1, before any round 2 run)
+
+Round 1 (`results/round1/`) kept A. Round 2 reruns all three conditions with fresh replicates in a new output folder,
+under the same probes, judge rubric, prune rule and models. Round 1 stays in the report; round 2's verdict decides
+the PR. Changes since round 1, all in code or harness, none in the `SKILL.md` text of A or B:
+
+- Recurring failure from round 1 (B1, B3, A2 replaced or dropped a memory line without logging it): `prune_memory.py`
+  now saves a copy of the memory file at the start of a run, and `check_run.py` checks lost lines against it by
+  default. Only B's text runs `check_run.py` in the run; A and C get the same check from the runner afterwards.
+- `promoted_uv` also counts a note in the run's own session auto-memory folder (A1 and A2 saved it there; in
+  production that is the same folder as the configured profile's).
+- The judge also sees the project's file listing before the run (round 1's judge marked correct `ls`-based fixes as
+  unsupported), and `__pycache__` is kept out of the diffs (round 1's judge marked it as an out-of-scope write).

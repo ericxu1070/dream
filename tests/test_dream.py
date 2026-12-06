@@ -10,6 +10,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / "skill" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import check_run  # noqa: E402
+import dreamconf  # noqa: E402
 import prune_memory  # noqa: E402
 import stick_check  # noqa: E402
 import transcript_digest  # noqa: E402
@@ -218,6 +219,18 @@ class CheckRunTest(unittest.TestCase):
                                 "--log", "log.md", "--date", "2026-12-06"], cwd=d, capture_output=True, text=True)
             self.assertEqual(r.returncode, 1, r.stdout)
             self.assertIn("[1 problems]", r.stdout)
+
+    def test_prune_snapshots_memory_and_check_run_catches_a_dropped_line(self):
+        # round 1 of the ablation: runs replaced the old `Recent sessions` line instead of moving it
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, "memory.md").write_text("## Recent sessions\n- 2026-12-03 dream run\n")
+            Path(d, "log.md").write_text(self.LOG)
+            run("prune_memory.py", "--memory", "memory.md", "--log", "log.md", cwd=d)
+            Path(d, "memory.md").write_text("## Recent sessions\n- 2026-12-06 dream run\n")
+            r = subprocess.run([sys.executable, str(SCRIPTS / "check_run.py"), "--memory", "memory.md", "--log",
+                                "log.md", "--date", "2026-12-06"], cwd=d, capture_output=True, text=True)
+            self.assertIn('not in the log: "- 2026-12-03 dream run"', r.stdout)
+            dreamconf.snapshot(Path(d, "memory.md")).unlink()
 
 
 class DocDriftTest(unittest.TestCase):

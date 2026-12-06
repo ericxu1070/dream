@@ -1,6 +1,8 @@
 """Load .claude/dream.toml from the project root (the current directory). Every key is optional."""
 import datetime
 import re
+import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -23,6 +25,21 @@ def load():
         "memory_dirs": [pr / slug(ROOT) / "memory" for pr in projects],
         "briefs": cfg.get("briefs"),
     }
+
+
+SNAPSHOT_TTL = 2 * 3600   # longer than a run (the runner's timeout is 30 min), shorter than the gap between runs
+
+
+def snapshot(memory, take=False):
+    """The copy of `memory` taken at the start of this run, for check_run.py's lost-line check, or None.
+
+    With `take`, the first call in a run writes it. A copy older than SNAPSHOT_TTL belongs to an earlier run."""
+    snap = Path(tempfile.gettempdir()) / f"dream-before-{re.sub(r'[^A-Za-z0-9]', '-', str(memory.resolve()))}"
+    fresh = snap.exists() and time.time() - snap.stat().st_mtime <= SNAPSHOT_TTL
+    if take and not fresh and memory.exists():
+        snap.write_bytes(memory.read_bytes())
+        fresh = True
+    return snap if fresh else None
 
 
 DREAM_ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] dream \|", re.M)

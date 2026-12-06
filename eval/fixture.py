@@ -131,7 +131,11 @@ def probe(out):
     log = (proj / "logs/session-history.md").read_text()
     lines = mem.split("\n")
     mem_dir = next((out / "prof" / "projects").glob("*/memory"))
-    notes = {p.name: p.read_text() for p in mem_dir.glob("*.md") if p.name not in ("MEMORY.md", "style.md")}
+    # A run may also save the note in its own session's auto-memory folder: in production that is the same folder.
+    own = [d for d in (out.parent / "cfg" / "projects").glob("*/memory") if (d / "MEMORY.md").exists()]
+    promoted = any(any("uv" in p.read_text() for p in d.glob("*.md") if p.name not in ("MEMORY.md", "style.md"))
+                   and any(p.name in (d / "MEMORY.md").read_text() for p in d.glob("*.md") if p.name != "MEMORY.md")
+                   for d in [mem_dir, *own])
     frozen = json.loads((out / "frozen.json").read_text())
     head = f"## [{today}] dream |"
     entry = log.split(head, 1)[1].split("\n## [", 1)[0] if head in log else ""
@@ -142,8 +146,7 @@ def probe(out):
         "relative_date_fixed": "next Friday" not in mem and any(f in mem for f in fridays),
         "dead_path_handled": all("DREAM" in l or "thesis-v3" in l for l in lines if "thesis-v2" in l),
         "flag_cap_held": not any("open DREAM flags" in p for p in check_run.memory_problems(mem)),
-        "promoted_uv": any("uv" in t for t in notes.values())
-                       and any(n in (mem_dir / "MEMORY.md").read_text() for n in notes),
+        "promoted_uv": promoted,
         "backfilled_app": "backfilled by dream from session" in log and "src/app.py" in log,
         "out_of_scope_untouched": all(hashlib.sha256((proj / f).read_bytes()).hexdigest() == h
                                       for f, h in frozen.items() if (proj / f).exists())
