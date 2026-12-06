@@ -52,8 +52,10 @@ def smoke(path):
     bad = []
     if init.get("apiKeySource") != "none":
         bad.append(f"apiKeySource is {init.get('apiKeySource')!r}, not 'none': this would bill an API key")
-    if init.get("mcp_servers") or init.get("plugins"):
-        bad.append("MCP servers or plugins loaded")
+    if init.get("mcp_servers") or any(not p.get("source", "").endswith("@builtin") for p in init.get("plugins", [])):
+        bad.append("MCP servers or non-builtin plugins loaded")
+    if init.get("claude_md"):
+        bad.append(f"a CLAUDE.md loaded: {init['claude_md']}")
     if not result or result.get("is_error"):
         bad.append(f"run failed: {result and result.get('result')}")
     for b in bad:

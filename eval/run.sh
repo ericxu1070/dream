@@ -6,7 +6,7 @@ set -euo pipefail
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(dirname "$HERE")
-OUT=${OUT:-$HOME/.cache/agent-downloads/dream-eval}
+OUT=${OUT:-/tmp/dream-eval}   # outside HOME: Claude Code loads .claude/ and CLAUDE.md from every parent of the cwd
 MODEL=${MODEL:-haiku}
 JUDGE_MODEL=${JUDGE_MODEL:-sonnet}
 REPS=${REPS:-3}
@@ -16,6 +16,9 @@ PROMPT="Consolidate this project's memory."
 CLAUDE=$(type -aP claude | grep -v /agent-accounts/ | head -1)   # the real CLI, past any account-switching wrapper
 [[ -s $TOKEN_FILE ]] || { echo "no token at $TOKEN_FILE: run 'claude setup-token' and save its token there (chmod 600)"; exit 2; }
 mkdir -p "$OUT/skills"
+for d in $(realpath "$OUT"); do while [[ $d != / ]]; do d=$(dirname "$d")
+  [[ -e $d/.claude || -e $d/CLAUDE.md ]] && { echo "$d holds .claude or CLAUDE.md, which would leak into runs: pick another OUT"; exit 2; }
+done; done
 git -C "$REPO" show "$REF_A:skill/SKILL.md" > "$OUT/skills/A.md"
 cp "$REPO/skill/SKILL.md" "$OUT/skills/B.md"
 
@@ -31,8 +34,9 @@ iso() {
 # Smoke run: stop unless auth is the subscription and nothing global loaded.
 if [[ ! -f $OUT/smoke.ok ]]; then
   rm -rf "$OUT/smoke" && mkdir -p "$OUT/smoke/w"
-  (cd "$OUT/smoke/w" && iso "$OUT/smoke" --model "$MODEL" --tools "" "Reply with the word ok.") > "$OUT/smoke/stream.jsonl"
-  python3 "$HERE/grade.py" smoke "$OUT/smoke/stream.jsonl" && touch "$OUT/smoke.ok"
+  (cd "$OUT/smoke/w" && iso "$OUT/smoke" --model "$MODEL" --tools "" -- "Reply with the word ok.") > "$OUT/smoke/stream.jsonl"
+  python3 "$HERE/grade.py" smoke "$OUT/smoke/stream.jsonl" || exit 1
+  touch "$OUT/smoke.ok"
 fi
 
 TOOLS=(Skill Read Write Edit Glob Grep "Bash(date:*)" "Bash(ls:*)" "Bash(cat:*)" "Bash(notify-send:*)"
@@ -53,6 +57,7 @@ for rep in $(seq 1 "$REPS"); do
 done
 
 # Blinded judge: grade.py writes one prompt per run under a shuffled label; the judge sees no tools.
+[[ -d $OUT/runs ]] || exit 0
 [[ -f $OUT/judge/key.json ]] || python3 "$HERE/grade.py" blind "$OUT"
 for prompt in "$OUT"/judge/J*.prompt; do
   res=${prompt%.prompt}.jsonl
