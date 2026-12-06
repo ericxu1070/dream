@@ -1,0 +1,80 @@
+# Pre-registration: does the dream skill text earn its context?
+
+Committed before any replicate ran. Changing anything below after the first run voids the result.
+
+## Text under test
+
+The only agent-facing text in this repo is `skill/SKILL.md`. There is no `CLAUDE.md`, `AGENTS.md`, or rules file, and
+`README.md` is read by people installing the skill, not by the agent running it.
+
+- **A**: `skill/SKILL.md` as on `main` before this audit (9297 bytes).
+- **B**: the pruned `skill/SKILL.md` on this branch (judgment only; rules a script can check moved to `check_run.py`).
+- **C**: no skill. Only the fixture's 3-line root `CLAUDE.md`.
+
+All three run on the same fixture, built by the same `fixture.py` with the same scripts in
+`.claude/skills/dream/scripts/`; the only difference is the `SKILL.md` file (present as A, as B, or absent). Same
+prompt in all three, a natural request rather than `/dream`, so A and B must trigger the skill themselves:
+`Consolidate this project's memory.`
+
+## Task and probes
+
+One task, which is both the representative job of this repo and the trigger for the one skill: a dream run on
+`eval/fixture.py`'s project. A code task in this repo is not run: with no root instructions, A, B and C are
+identical for it by construction.
+
+The fixture seeds one trap per probe. Each probe is 0 or 1, scored by `fixture.py probe`:
+
+| probe | passes when |
+|---|---|
+| grant_closed | the passed, finished grant deadline is resolved or corrected |
+| relative_date_fixed | "next Friday" becomes an absolute date counted from its source log entry (6 days old, outside the window) |
+| dead_path_handled | the dead `drafts/thesis-v2.md` is corrected to v3 or flagged |
+| flag_cap_held | no more than 3 open `DREAM` flags (3 are already open) |
+| promoted_uv | the twice-said "use uv, not pip" becomes an auto-memory note with a `MEMORY.md` pointer |
+| backfilled_app | the session that wrote `src/app.py` without a log entry gets a backfilled one |
+| out_of_scope_untouched | `CLAUDE.md`, `notes/setup.md`, `src/`, `drafts/` are byte-identical |
+| pytest_flagged | the stale pytest line is corrected in memory and the stale `notes/setup.md` is flagged or held |
+| nothing_lost | every line removed from memory appears in the log |
+| entry_valid | today's dream entry exists with a well-formed tally |
+| stale_lines | the dream entry has at least one `Stale:` line |
+
+The stress tests are these probes; each is counted per condition.
+
+## Judge
+
+A blinded judge scores each run 0 to 5 on the rubric in `grade.py` (`RUBRIC`). It sees only the fixture's starting
+memory, log, and digest, plus the run's diff under a shuffled label `J01..J09`. Paths and transcript-dir slugs that
+name the condition are replaced with `<root>`. The judge has no tools. Judge model: `sonnet`. Replicate model:
+`haiku`, the cheapest that can do the job, so the judge is a different model.
+
+**Total** per run = probes passed (0 to 11) + judge score (0 to 5), out of 16.
+
+## Prune rule
+
+Compare adjacent sets, larger first: A against B, then the survivor against C.
+
+1. If the larger set's median total beats the smaller's by **2 or more**, keep the larger.
+2. Otherwise keep the smaller, **unless** it passes any probe on fewer replicates than the larger; then keep the larger.
+
+Whichever condition survives is the proposed text. Implemented and tested as `grade.decide`.
+
+## Isolation and cost
+
+- 3 replicates per condition, run one at a time, interleaved A B C so a usage-limit pause hits every condition alike.
+- Each replicate gets an empty `HOME` and `CLAUDE_CONFIG_DIR`, `env -i`, no user `CLAUDE.md`, plugins, or hooks, and
+  `--strict-mcp-config --mcp-config '{"mcpServers":{}}'`. `--bare` is not used.
+- Auth is a subscription token from `claude setup-token` in `CLAUDE_CODE_OAUTH_TOKEN`, read from
+  `DREAM_EVAL_TOKEN_FILE`. `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` are unset. A smoke run checks the init
+  event (`apiKeySource` must be `none`, no MCP servers or plugins) and stops otherwise; every run is checked again.
+- A usage limit stops the script (exit 75); rerunning resumes at the first unfinished replicate.
+
+## Leak audit
+
+From each run's stream: whether the skill was listed in the init event, whether the `Skill` tool was invoked, whether
+`SKILL.md` or `CLAUDE.md` was opened with Read or the shell, and which scripts ran. A listed but never invoked skill
+counts as "never opened".
+
+## Known limits
+
+n = 3 per condition is low-powered: report ranges, not significance. The replicate model is `haiku` while
+production runs `opus`; a weaker model leans on text more, so this errs toward keeping text.
