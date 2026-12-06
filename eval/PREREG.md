@@ -92,3 +92,14 @@ the PR. Changes since round 1, all in code or harness, none in the `SKILL.md` te
   production that is the same folder as the configured profile's).
 - The judge also sees the project's file listing before the run (round 1's judge marked correct `ls`-based fixes as
   unsupported), and `__pycache__` is kept out of the diffs (round 1's judge marked it as an out-of-scope write).
+
+## Outcome
+
+- Round 1: keep A (B worse on `nothing_lost`). Round 2, final: keep A (B worse on `stale_lines`, 1 of 3 against 2 of 3).
+  The PR keeps A's `SKILL.md` text and proposes no deletions from it.
+- Found by round 2, fixed in code after it: every run in every condition wrote `Stale: "..."` at the end of a
+  correction line, which `stick_check.py` did not parse (it wanted the phrase on its own line), so the probe scored
+  A1, A3, B1, B2 as missing. `stick_check.py` and `check_run.py` now parse it anywhere in a line, and so does the probe.
+- Exploratory, not a verdict: rescored with the fixed parser, round 2 has `stale_lines` 3/3/2 and medians A 13, B 14,
+  C 11, which under the rule would keep B. That is a post-hoc rescoring; a round 3 registered in advance would be
+  needed to act on it.

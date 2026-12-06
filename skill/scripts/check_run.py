@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 import dreamconf
+from stick_check import STALE
 
 FLAG_CAP = 3
 STALE_WORDS = (3, 8)
@@ -15,7 +16,6 @@ REVISIT = "## Things to revisit"
 FLAG = re.compile(r"^- DREAM\b(?! \d{4}-\d{2}-\d{2}:)")   # a DREAM flag without its `DREAM YYYY-MM-DD:` prefix
 OPEN_FLAG = re.compile(r"^- DREAM \d{4}-\d{2}-\d{2}:")
 ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] (\S+) \|")
-STALE = re.compile(r'^\s*(?:- )?Stale: "(.+)"\s*$')
 TALLY = re.compile(r"^Tally: corrected \d+, demoted \d+, promoted \d+, reverted \d+, flagged \d+, backfilled \d+, "
                    r"recurred \d+ \(window \d+ days, \d+ sessions\)$")
 TALLY_FORMAT = ("Tally: corrected N, demoted N, promoted N, reverted N, flagged N, backfilled N, recurred N "
@@ -69,10 +69,9 @@ def log_problems(text, date):
     if len(talls) != 1 or not TALLY.match(talls[0].strip()):
         out.append(f"the dream entry needs exactly one tally line in the form `{TALLY_FORMAT}`.")
     lo, hi = STALE_WORDS
-    for line in body:
-        s = STALE.match(line)
-        if s and not lo <= len(s.group(1).split()) <= hi:
-            out.append(f'Stale: "{s.group(1)}" has {len(s.group(1).split())} words. Fix: use a distinctive phrase '
+    for phrase in STALE.findall("\n".join(body)):
+        if not lo <= len(phrase.split()) <= hi:
+            out.append(f'Stale: "{phrase}" has {len(phrase.split())} words. Fix: use a distinctive phrase '
                        f"of {lo} to {hi} words from the old line.")
     return out
 

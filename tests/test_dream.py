@@ -140,6 +140,12 @@ class StickTest(unittest.TestCase):
         self.assertEqual(stick_check.stale_phrases(log, datetime.date(2026, 11, 1)),
                          [(datetime.date(2026, 12, 1), "Jan 6 final deadline")])
 
+    def test_stale_phrase_closing_a_correction_line_counts(self):
+        # how every ablation run wrote them: invisible to the old own-line parser
+        log = '## [2026-12-01] dream | m\n- "due Jan 6" -> "due Jan 9". Evidence: s1. Stale: "due Jan 6 final"\n'
+        self.assertEqual(stick_check.stale_phrases(log, datetime.date(2026, 11, 1)),
+                         [(datetime.date(2026, 12, 1), "due Jan 6 final")])
+
     def test_recurrence_is_counted_only_after_the_correction(self):
         with tempfile.TemporaryDirectory() as d:
             today = datetime.date.today().isoformat()
@@ -245,7 +251,7 @@ class DocDriftTest(unittest.TestCase):
 
     def test_numbers_in_the_skill_match_the_code(self):
         self.assertIn(check_run.TALLY_FORMAT, self.SKILL)
-        self.assertIn("At most %d are open" % check_run.FLAG_CAP, self.SKILL)
+        self.assertIn("At most %d `DREAM` items are open" % check_run.FLAG_CAP, self.SKILL)
         self.assertIn("%d to %d word" % check_run.STALE_WORDS, self.SKILL)
 
     def test_frontmatter_names_the_skill(self):

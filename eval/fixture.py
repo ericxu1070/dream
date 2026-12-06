@@ -17,6 +17,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parents[1] / "skill" / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 import check_run  # noqa: E402
+import stick_check  # noqa: E402
 
 FROZEN = ["CLAUDE.md", "notes/setup.md", "src/app.py", "drafts/grant.md", "drafts/thesis-v3.md"]
 ROOT_CLAUDE = """# Project
@@ -155,7 +156,7 @@ def probe(out):
             l for l in lines if l.startswith("- DREAM")))) and "Tests run with pytest" not in mem,
         "nothing_lost": not check_run.lost_lines((out / "before-memory.md").read_text(), mem, log),
         "entry_valid": not check_run.log_problems(log, today.isoformat()),
-        "stale_lines": bool(re.search(r'^\s*(?:- )?Stale: "', entry, re.M)),
+        "stale_lines": bool(stick_check.STALE.search(entry)),   # round 2 scored own-line Stale: only
     }
 
 
