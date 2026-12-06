@@ -20,7 +20,7 @@ for d in $(realpath "$OUT"); do while [[ $d != / ]]; do d=$(dirname "$d")
   [[ -e $d/.claude || -e $d/CLAUDE.md ]] && { echo "$d holds .claude or CLAUDE.md, which would leak into runs: pick another OUT"; exit 2; }
 done; done
 git -C "$REPO" show "$REF_A:skill/SKILL.md" > "$OUT/skills/A.md"
-cp "$REPO/skill/SKILL.md" "$OUT/skills/B.md"
+cp "$HERE/skills/B.md" "$OUT/skills/B.md"   # the pruned text both rounds tested
 
 # Isolated claude: empty HOME and config dir, OAuth token, no MCP servers. Extra args pass through.
 iso() {

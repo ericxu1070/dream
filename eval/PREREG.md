@@ -8,7 +8,7 @@ The only agent-facing text in this repo is `skill/SKILL.md`. There is no `CLAUDE
 `README.md` is read by people installing the skill, not by the agent running it.
 
 - **A**: `skill/SKILL.md` as on `main` before this audit (9297 bytes).
-- **B**: the pruned `skill/SKILL.md` on this branch (judgment only; rules a script can check moved to `check_run.py`).
+- **B**: the pruned text, kept as `eval/skills/B.md` (judgment only; rules a script can check moved to `check_run.py`).
 - **C**: no skill. Only the fixture's 3-line root `CLAUDE.md`.
 
 All three run on the same fixture, built by the same `fixture.py` with the same scripts in
@@ -97,9 +97,15 @@ the PR. Changes since round 1, all in code or harness, none in the `SKILL.md` te
 
 - Round 1: keep A (B worse on `nothing_lost`). Round 2, final: keep A (B worse on `stale_lines`, 1 of 3 against 2 of 3).
   The PR keeps A's `SKILL.md` text and proposes no deletions from it.
-- Found by round 2, fixed in code after it: every run in every condition wrote `Stale: "..."` at the end of a
-  correction line, which `stick_check.py` did not parse (it wanted the phrase on its own line), so the probe scored
-  A1, A3, B1, B2 as missing. `stick_check.py` and `check_run.py` now parse it anywhere in a line, and so does the probe.
+- Found by round 2, fixed in code after it: 7 of 18 runs (round 1 A1, A2, B3, C2; round 2 A3, B1, B2) wrote
+  `Stale: "..."` only at the end of a correction line, which `stick_check.py` did not parse (it wanted the phrase on
+  its own line), so the probe scored them as missing. `stick_check.py` and `check_run.py` now parse it anywhere in a line, and so does the probe.
 - Exploratory, not a verdict: rescored with the fixed parser, round 2 has `stale_lines` 3/3/2 and medians A 13, B 14,
   C 11, which under the rule would keep B. That is a post-hoc rescoring; a round 3 registered in advance would be
   needed to act on it.
+- Across both rounds, `relative_date_fixed` and `entry_valid` passed in 11 of 11 runs that ran `check_run.py`
+  during the run (all B, five C) and in 2 and 4 of the 7 that did not (all A, C1 of round 2). The gap follows the
+  in-run check, not the size of the text. A's text never runs `check_run.py`; with A, only the runner checks
+  afterwards and notifies.
+- Leak audit: C2 of round 2 tried `cat .claude/skills/dream/SKILL.md`, which does not exist in C, and fell back to
+  `ls`; no skill text reached it.
