@@ -109,3 +109,17 @@ the PR. Changes since round 1, all in code or harness, none in the `SKILL.md` te
   afterwards and notifies.
 - Leak audit: C2 of round 2 tried `cat .claude/skills/dream/SKILL.md`, which does not exist in C, and fell back to
   `ls`; no skill text reached it.
+
+## Round 3 (registered after round 2, before any round 3 run)
+
+Round 2 suggested the A-B gap follows whether the run executes `check_run.py`, not text size. Round 3 equalizes that:
+
+- **A′**: A plus one sentence in step 8, `Then run python3 .claude/skills/dream/scripts/check_run.py and fix every
+  problem it prints.` Kept as `eval/skills/A-prime.md` (run with `A_FILE=eval/skills/A-prime.md`).
+- **B**: `eval/skills/B.md`, unchanged. **C**: unchanged.
+
+Same fixture, probes (with the round 2 fix: `Stale:` phrases count anywhere in a line), judge rubric, models, 3
+replicates per condition, fresh output folder `/tmp/dream-eval-r3`, and the same prune rule, A′ standing in for A.
+Round 3's verdict decides the PR's `SKILL.md`: A′ wins adds that sentence to `skill/SKILL.md`; B wins replaces it
+with `eval/skills/B.md`; C wins is reported but the skill is kept, since the scripts it ran are found only through
+the skill's folder.

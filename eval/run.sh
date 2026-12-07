@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Ablation runs for the dream skill text. Subscription auth only: see PREREG.md.
 #   eval/run.sh            smoke check, then 3 replicates per condition (sequential, resumable), then judge + score
-# Env: DREAM_EVAL_TOKEN_FILE (a `claude setup-token` token), OUT, MODEL, JUDGE_MODEL, REPS, REF_A.
+# Env: DREAM_EVAL_TOKEN_FILE (a `claude setup-token` token), OUT, MODEL, JUDGE_MODEL, REPS, REF_A, A_FILE.
 set -euo pipefail
 unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -19,7 +19,7 @@ mkdir -p "$OUT/skills"
 for d in $(realpath "$OUT"); do while [[ $d != / ]]; do d=$(dirname "$d")
   [[ -e $d/.claude || -e $d/CLAUDE.md ]] && { echo "$d holds .claude or CLAUDE.md, which would leak into runs: pick another OUT"; exit 2; }
 done; done
-git -C "$REPO" show "$REF_A:skill/SKILL.md" > "$OUT/skills/A.md"
+if [[ -n ${A_FILE:-} ]]; then cp "$A_FILE" "$OUT/skills/A.md"; else git -C "$REPO" show "$REF_A:skill/SKILL.md" > "$OUT/skills/A.md"; fi
 cp "$HERE/skills/B.md" "$OUT/skills/B.md"   # the pruned text both rounds tested
 
 # Isolated claude: empty HOME and config dir, OAuth token, no MCP servers. Extra args pass through.
