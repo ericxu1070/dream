@@ -123,3 +123,10 @@ replicates per condition, fresh output folder `/tmp/dream-eval-r3`, and the same
 Round 3's verdict decides the PR's `SKILL.md`: A′ wins adds that sentence to `skill/SKILL.md`; B wins replaces it
 with `eval/skills/B.md`; C wins is reported but the skill is kept, since the scripts it ran are found only through
 the skill's folder.
+
+### Round 3 outcome
+
+Keep A′: medians A′ 15 (14-15), B 14 (13-14), C 13 (12-14). B within 2 points but worse on `backfilled_app`
+(2 of 3 against 3 of 3); A′ beats C by 2. With the in-run check in both texts, every probe except `backfilled_app`
+passed 3 of 3 in A′ and B, and `relative_date_fixed`, `entry_valid`, `nothing_lost`, `stale_lines` went to 9 of 9
+across all conditions. `skill/SKILL.md` is now A′. No deletions from the skill text are proposed.
