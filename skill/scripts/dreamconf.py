@@ -1,6 +1,8 @@
 """Load .claude/dream.toml from the project root (the current directory). Every key is optional."""
 import datetime
 import re
+import tempfile
+import time
 import tomllib
 from pathlib import Path
 
@@ -21,7 +23,23 @@ def load():
         "log": ROOT / cfg.get("log", "logs/session-history.md"),
         "transcript_dirs": [pr / slug(ROOT) for pr in projects] + extra,
         "memory_dirs": [pr / slug(ROOT) / "memory" for pr in projects],
+        "briefs": cfg.get("briefs"),
     }
+
+
+SNAPSHOT_TTL = 2 * 3600   # longer than a run (the runner's timeout is 30 min), shorter than the gap between runs
+
+
+def snapshot(memory, take=False):
+    """The copy of `memory` taken at the start of this run, for check_run.py's lost-line check, or None.
+
+    With `take`, the first call in a run writes it. A copy older than SNAPSHOT_TTL belongs to an earlier run."""
+    snap = Path(tempfile.gettempdir()) / f"dream-before-{re.sub(r'[^A-Za-z0-9]', '-', str(memory.resolve()))}"
+    fresh = snap.exists() and time.time() - snap.stat().st_mtime <= SNAPSHOT_TTL
+    if take and not fresh and memory.exists():
+        snap.write_bytes(memory.read_bytes())
+        fresh = True
+    return snap if fresh else None
 
 
 DREAM_ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] dream \|", re.M)
@@ -38,3 +56,10 @@ def window_days(log_text, today=None):
     last = last_dream(log_text)
     today = today or datetime.date.today()
     return (today - last).days + 1 if last else 8
+
+
+if __name__ == "__main__":
+    log = load()["log"]
+    for k, v in load().items():
+        print(f"{k}: {v}")
+    print("window_days:", window_days(log.read_text(encoding="utf-8")) if log.exists() else 8)

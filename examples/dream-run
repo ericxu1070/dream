@@ -9,10 +9,17 @@ if [[ $? -eq 3 ]]; then
   python3 .claude/skills/dream/scripts/prune_memory.py
   exit 0
 fi
+S=.claude/skills/dream/scripts
+before=$(mktemp) && cp "$(python3 $S/dreamconf.py | sed -n 's/^memory: //p')" "$before"
 timeout 1800 claude -p "/dream" --model opus \
   --add-dir "$HOME/.claude/projects/$(pwd | sed 's/[^A-Za-z0-9]/-/g')/memory" \
   --allowedTools "Skill" "Read" "Write" "Edit" "Glob" "Grep" \
     "Bash(date:*)" "Bash(ls:*)" "Bash(notify-send:*)" \
     "Bash(python3 .claude/skills/dream/scripts/prune_memory.py:*)" \
     "Bash(python3 .claude/skills/dream/scripts/transcript_digest.py:*)" \
-    "Bash(python3 .claude/skills/dream/scripts/stick_check.py:*)"
+    "Bash(python3 .claude/skills/dream/scripts/stick_check.py:*)" \
+    "Bash(python3 .claude/skills/dream/scripts/dreamconf.py:*)" \
+    "Bash(python3 .claude/skills/dream/scripts/check_run.py:*)"
+# The run's output must pass the checks, including that no removed memory line was lost.
+python3 $S/check_run.py --before "$before" || notify-send -a dream "Dream: run failed its checks" "Run check_run.py"
+rm -f "$before"

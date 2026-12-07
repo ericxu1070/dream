@@ -20,7 +20,8 @@ skill/SKILL.md                    the skill (procedure and rules)
 skill/scripts/transcript_digest.py  compact digest of recent session transcripts
 skill/scripts/prune_memory.py     moves [RESOLVED]/[DONE] items, expired DREAM flags and old session lines to the log
 skill/scripts/stick_check.py      counts later sessions that repeat a corrected fact
-skill/scripts/dreamconf.py        reads .claude/dream.toml
+skill/scripts/check_run.py        checks a run's output: flag cap, relative dates, tally, Stale: lines, lost lines
+skill/scripts/dreamconf.py        reads .claude/dream.toml; run it to print resolved paths and the window
 config.example.toml
 examples/dream-run, dream.service  headless runner + systemd unit
 ```
@@ -40,7 +41,7 @@ If you use several Claude Code accounts (`CLAUDE_CONFIG_DIR`), list every config
 
 ## Tests
 
-`python3 -m unittest discover tests` runs the pruner and the transcript digest on fixtures (resolved items and overflow move verbatim, a second prune is a no-op, tool results, subagent turns, and headless runs stay out of the digest), plus flag expiry, the `wrote:` lines and `--gate`, and the stick check.
+`python3 -m unittest discover tests` (also run in CI). `eval/` holds the ablation harness for the skill text; see `eval/PREREG.md`.
 
 ## License
 

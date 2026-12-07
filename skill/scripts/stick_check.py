@@ -12,7 +12,7 @@ import dreamconf
 import transcript_digest as TD
 
 ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] (\S+) \|")
-STALE = re.compile(r'^\s*(?:- )?Stale: "(.+)"\s*$')
+STALE = re.compile(r'\bStale: "([^"]+)"')   # on its own line or closing a correction line
 
 
 def stale_phrases(log_text, since):
@@ -23,9 +23,8 @@ def stale_phrases(log_text, since):
         if m:
             date = datetime.date.fromisoformat(m.group(1)) if m.group(2) == "dream" else None
             continue
-        s = STALE.match(line)
-        if s and date and date >= since:
-            out.append((date, s.group(1)))
+        if date and date >= since:
+            out.extend((date, phrase) for phrase in STALE.findall(line))
     return out
 
 
@@ -61,6 +60,9 @@ def main():
         recurred += bool(hits)
         print(f"{'RECURRED' if hits else 'held':8} {date} \"{phrase}\"" + (f" in {', '.join(hits)}" if hits else ""))
     print(f"[{len(phrases)} corrections checked, {recurred} recurred]")
+    if recurred:
+        print("[a RECURRED fact still lives somewhere a session reads (a note, a skill, CLAUDE.md): "
+              "fix it there if it is in dream's write scope, otherwise flag it]")
     return 0
 
 

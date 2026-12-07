@@ -239,9 +239,12 @@ def main():
         remaining -= len(text) + 2
         truncated += cut
     print("\n\n".join(blocks))
-    print(f"\n[{len(sessions)} sessions included, {truncated} truncated, window {a.days:g} days]")
+    print(f"\n[{len(sessions)} sessions included, {truncated} truncated, window {a.days:g} days; "
+          "wrote: lists Write/Edit targets and shell redirects only, not files a script wrote itself]")
     if unexplained:
-        print("[auto-memory changed with no session writing it: " + ", ".join(unexplained) + "]")
+        print("[auto-memory changed with no session writing it: " + ", ".join(unexplained)
+              + " (another writer, such as Claude Code's auto-dream, edits this folder: read these as notes and "
+                "flag the overlap)]")
     return 0
 
 

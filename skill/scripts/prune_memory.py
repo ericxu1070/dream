@@ -99,6 +99,8 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
+    if not a.dry_run:
+        dreamconf.snapshot(a.memory, take=True)   # step 1 runs this first, so the copy is the memory file before the run
     mem_text = a.memory.read_text(encoding="utf-8")
     kept, resolved, overflow = split_moves(mem_text.split("\n"))
     moved = resolved + overflow
