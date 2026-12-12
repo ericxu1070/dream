@@ -1,12 +1,25 @@
 """Load .claude/dream.toml from the project root (the current directory). Every key is optional."""
 import datetime
 import re
+import sys
 import tempfile
 import time
 import tomllib
 from pathlib import Path
 
 ROOT = Path.cwd()
+
+
+FLAG_TTL_DAYS = 7
+
+
+def ttl_days(value):
+    """`flag_ttl_days` as a whole number of days, at least 1; anything else warns and falls back to the default."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    print(f"warning: flag_ttl_days = {value!r} in .claude/dream.toml is not a whole number of days >= 1; "
+          f"using {FLAG_TTL_DAYS}", file=sys.stderr)
+    return FLAG_TTL_DAYS
 
 
 def load():
@@ -26,7 +39,7 @@ def load():
         "briefs": cfg.get("briefs"),
         "user_tag": cfg.get("user_tag", "user"),           # `(user YYYY-MM-DD)`: the user stated or confirmed it
         "inferred_tag": cfg.get("inferred_tag", "inferred"),  # `(inferred: <source>)`: an agent derived it
-        "flag_ttl_days": max(1, int(cfg.get("flag_ttl_days", 7))),
+        "flag_ttl_days": ttl_days(cfg.get("flag_ttl_days", FLAG_TTL_DAYS)),
     }
 
 

@@ -118,6 +118,14 @@ def edited(a, b):
     return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
 
 
+def closes(closed, line):
+    """Whether the `[RESOLVED`/`[DONE` line `closed` closes `line`: its text before the last ` -> `, minus the
+    bullet and the bracket prefix, contains `line`'s text (case and spacing ignored). A tag alone does not count."""
+    norm = lambda s: " ".join(s.split()).lower()
+    head = re.sub(r"^\s*(?:- )?\[(?:RESOLVED|DONE)[^\]]*\]\s*", "", closed.rsplit(" -> ", 1)[0])
+    return norm(line.removeprefix("- ")) in norm(head)
+
+
 def provenance_problems(before, after, log_text, user="user", inferred="inferred"):
     """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory, keeping its tag, unless
     the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy in memory
@@ -134,7 +142,7 @@ def provenance_problems(before, after, log_text, user="user", inferred="inferred
         for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):
             if have[tag] > 0:
                 have[tag] -= 1
-            elif not (any(tag in c for c in closed)
+            elif not (any(closes(c, line) for c in closed)
                       or any(edited(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
                 out.append(f'user-stated line dropped or changed without the user\'s words: "{line[:80]}". Fix: put '
                            f"it back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")

@@ -191,6 +191,24 @@ class StickTest(unittest.TestCase):
 
 
 class ConfTest(unittest.TestCase):
+    def test_bad_flag_ttl_days_warns_and_falls_back(self):
+        import contextlib, io
+        for bad in ("seven", -3, 0, 2.5, True):
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(dreamconf.ttl_days(bad), 7, bad)
+            self.assertIn("flag_ttl_days", err.getvalue())
+        self.assertEqual(dreamconf.ttl_days(14), 14)
+        with tempfile.TemporaryDirectory() as d:   # end to end: a bad value does not crash a script
+            Path(d, ".claude").mkdir()
+            Path(d, ".claude", "dream.toml").write_text('flag_ttl_days = "seven"\n')
+            Path(d, "memory.md").write_text("# M\n")
+            Path(d, "log.md").write_text("# Log\n")
+            r = subprocess.run([sys.executable, str(SCRIPTS / "prune_memory.py"), "--memory", "memory.md", "--log",
+                                "log.md", "--dry-run"], cwd=d, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("using 7", r.stderr)
+
     def test_profiles_map_to_claude_transcript_dirs(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, ".claude").mkdir()
@@ -340,6 +358,17 @@ class ProvenanceTest(unittest.TestCase):
         arrow = self.BEFORE.replace("Grant report due", "Switch pip -> uv; grant report due")
         guessed = arrow.replace("- Switch", "- [RESOLVED 2026-12-06] Switch").replace("11-01)", "11-01) -> quiet")
         self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(arrow, guessed, "", "Ana")))
+
+    def test_a_closed_reply_does_not_mask_an_unrelated_dropped_line_with_the_same_date(self):
+        before = self.BEFORE.replace("(Ana 2026-11-01)", "(Ana 2026-12-03)")
+        flag = "- DREAM 2026-11-20: keep the reading group? yes (Ana 2026-11-22)"
+        after = (before.replace("- Grant report due 2026-12-03 (Ana 2026-12-03)\n", "")   # dropped, no user words
+                 .replace(flag, "- [RESOLVED 2026-12-03] DREAM 2026-11-20: keep the reading group? -> n (Ana 2026-12-03)"))
+        p = check_run.provenance_problems(before, after, "", user="Ana")
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('dropped or changed without the user\'s words: "- Grant report due', p[0])
+        said = after + "- [RESOLVED 2026-12-04] Grant report due  2026-12-03 (Ana 2026-12-03) -> sent (Ana 2026-12-04)\n"
+        self.assertEqual(check_run.provenance_problems(before, said, "", user="Ana"), [])   # its own closure passes
 
     def test_a_reworded_stub_with_a_log_pointer_is_an_edit(self):
         old = "- Config audit 2026-12-06: three steps still open: install the tarball, check the train years, trim a line"
