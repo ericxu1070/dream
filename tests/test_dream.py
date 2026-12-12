@@ -382,6 +382,10 @@ class ProvenanceTest(unittest.TestCase):
                                      "- Exam tomorrow (Ana 2026-12-03)\n- Rent due 2026-12-10 (Ana 2026-12-03)")
         made_absolute = before.replace("- Exam tomorrow (Ana", "- Exam 2026-12-04 (Ana")
         self.assertEqual(check_run.provenance_problems(before, made_absolute, "", user="Ana"), [])
+        for old, new in [("Advisor meeting next week", "Advisor meeting 2026-12-14"),
+                         ("Call Bo next week", "Call Bo 2026-12-10"), ("Submit SOP tomorrow", "Submit SOP 2026-12-04")]:
+            self.assertTrue(check_run.same_line(old, new), old)
+        self.assertFalse(check_run.same_line("Email Bo", "Email the registrar about fees"))
         other = (before.replace("- Rent due 2026-12-10 (Ana 2026-12-03)\n", "")
                  + "- [RESOLVED 2026-12-06] Quiz on 2026-12-10 (Ana 2026-12-03) -> sent (Ana 2026-12-06)\n")
         self.assertIn("- Rent due", " ".join(check_run.provenance_problems(before, other, "", user="Ana")))
