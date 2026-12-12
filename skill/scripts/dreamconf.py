@@ -24,6 +24,8 @@ def load():
         "transcript_dirs": [pr / slug(ROOT) for pr in projects] + extra,
         "memory_dirs": [pr / slug(ROOT) / "memory" for pr in projects],
         "briefs": cfg.get("briefs"),
+        "user_tag": cfg.get("user_tag", "user"),           # `(user YYYY-MM-DD)`: the user stated or confirmed it
+        "inferred_tag": cfg.get("inferred_tag", "inferred"),  # `(inferred: <source>)`: an agent derived it
     }
 
 
@@ -40,6 +42,16 @@ def snapshot(memory, take=False):
         snap.write_bytes(memory.read_bytes())
         fresh = True
     return snap if fresh else None
+
+
+def user_tag_re(word):
+    """Matches a provenance tag `(<word> YYYY-MM-DD)` on a memory line: the user stated or confirmed it that day."""
+    return re.compile(rf"\({re.escape(word)} \d{{4}}-\d{{2}}-\d{{2}}\)")
+
+
+def inferred_tag_re(word):
+    """Matches a provenance tag `(<word>: <source>)`: an agent derived the line from <source>."""
+    return re.compile(rf"\({re.escape(word)}: [^)]+\)")
 
 
 DREAM_ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] dream \|", re.M)

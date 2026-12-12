@@ -239,6 +239,103 @@ class CheckRunTest(unittest.TestCase):
             dreamconf.snapshot(Path(d, "memory.md")).unlink()
 
 
+class ProvenanceTest(unittest.TestCase):
+    BEFORE = "\n".join(["# Memory", "", "## Current focus",
+                         "- Read one paper a day from the reading list (Ana 2026-11-13)",
+                         "- Grant report due 2026-12-03 (Ana 2026-11-01)",
+                         "- Thesis draft lives at drafts/thesis-v2.md", "",
+                         "## Things to revisit", "- DREAM 2026-11-20: keep the reading group? yes (Ana 2026-11-22)", "",
+                         "## Recent sessions", "- 2026-12-05 untagged session line", ""])
+
+    def problems(self, after, log=""):
+        return check_run.provenance_problems(self.BEFORE, after, log, user="Ana")
+
+    def test_dropping_a_user_line_is_caught_even_when_moved_to_the_log(self):
+        # the incident this guards: a consolidation decided a quiet goal was stale and moved it out
+        after = self.BEFORE.replace("- Read one paper a day from the reading list (Ana 2026-11-13)\n", "")
+        log = "- demoted: Read one paper a day from the reading list (Ana 2026-11-13)\n"
+        p = self.problems(after, log)
+        self.assertEqual(len(p), 1)
+        self.assertIn("user-stated line dropped", p[0])
+        self.assertIn("(Ana 2026-11-13)", p[0])
+
+    def test_closing_a_user_line_needs_the_users_own_words(self):
+        line = "- Grant report due 2026-12-03 (Ana 2026-11-01)"
+        after = self.BEFORE.replace(line + "\n", "")
+        guessed = "- [RESOLVED 2026-12-06] Grant report due 2026-12-03 (Ana 2026-11-01) -> date passed\n"
+        said = "- [RESOLVED 2026-12-06] Grant report due 2026-12-03 (Ana 2026-11-01) -> submitted (Ana 2026-12-05)\n"
+        self.assertIn("user-stated line dropped", " ".join(self.problems(after, guessed)))
+        self.assertEqual(self.problems(after, said), [])
+
+    def test_edits_that_keep_the_tag_pass_and_added_lines_need_one(self):
+        after = (self.BEFORE.replace("(Ana 2026-11-13)", "(see log 2026-12-06) (Ana 2026-11-13)")
+                 .replace("thesis-v2", "thesis-v3")                              # an edit of an untagged line
+                 .replace("## Things to revisit\n", "## Things to revisit\n- DREAM 2026-12-06: still on?\n"
+                          "- New fact from the brief\n- Lab moved to room 2 (inferred: brief 2026-12-06)\n")
+                 .replace("- DREAM 2026-11-20: keep the reading group? yes (Ana 2026-11-22)\n", "")  # applied answer
+                 .replace("## Recent sessions\n", "## Recent sessions\n- 2026-12-06 dream run\n"))
+        p = self.problems(after)
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('added line has no provenance tag: "- New fact from the brief"', p[0])
+
+    def test_quoting_a_user_line_in_a_flag_does_not_cover_dropping_it(self):
+        goal = "- Read one paper a day from the reading list (Ana 2026-11-13)"
+        after = self.BEFORE.replace(goal, "- DREAM 2026-12-06: Read one paper a day (Ana 2026-11-13) looks dropped?")
+        self.assertIn("user-stated line dropped", " ".join(self.problems(after)))
+        quoted = after.split("\n")   # a tag older than the flag is a quote, not an answer: the flag still expires
+        _, resolved, _ = prune_memory.split_moves(quoted, today=datetime.date(2026, 12, 20), user_tag="Ana")
+        self.assertTrue(any("looks dropped?" in l for l in resolved))
+
+    def test_user_directed_update_and_demotion_to_a_stub_pass(self):
+        long_line = "- Thesis draft lives at drafts/thesis-v2.md " + " ".join(f"detail{i}" for i in range(80))
+        before = self.BEFORE.replace("- Thesis draft lives at drafts/thesis-v2.md", long_line)
+        after = (before.replace("Grant report due 2026-12-03 (Ana 2026-11-01)",
+                                "Grant report due 2026-12-10 (Ana 2026-12-05)")    # the user moved it in a session
+                 .replace(long_line, "- Thesis draft lives at drafts/thesis-v2.md; detail in log 2026-12-06 dream"))
+        self.assertEqual(check_run.provenance_problems(before, after, "", user="Ana"), [])
+
+    def test_a_guessed_closure_does_not_pass_on_old_tags(self):
+        before = self.BEFORE.replace("(Ana 2026-11-01)", "(Ana 2026-10-01) (Ana 2026-11-01)")
+        after = before.replace("- Grant report due", "- [RESOLVED 2026-12-06] Grant report due")
+        after = after.replace("(Ana 2026-11-01)", "(Ana 2026-11-01) -> date passed")
+        self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(before, after, "", "Ana")))
+        arrow = self.BEFORE.replace("Grant report due", "Switch pip -> uv; grant report due")
+        guessed = arrow.replace("- Switch", "- [RESOLVED 2026-12-06] Switch").replace("11-01)", "11-01) -> quiet")
+        self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(arrow, guessed, "", "Ana")))
+
+    def test_a_reworded_stub_with_a_log_pointer_is_an_edit(self):
+        old = "- Config audit 2026-12-06: three steps still open: install the tarball, check the train years, trim a line"
+        self.assertTrue(check_run.edited('- Config audit: 3 steps open. Full line: log 2026-12-12 "dream".', old))
+
+    def test_prune_keeps_a_flag_the_user_answered(self):
+        lines = self.BEFORE.split("\n")
+        kept, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 6), user_tag="Ana")
+        self.assertIn("- DREAM 2026-11-20: keep the reading group? yes (Ana 2026-11-22)", kept)
+        _, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 6))   # default tag: user
+        self.assertTrue(resolved[0].startswith("- [EXPIRED unanswered] DREAM 2026-11-20"))
+
+    def test_consolidation_that_drops_a_user_line_fails_check_run(self):
+        # end to end with the tag word from config: prune snapshots, the run closes the line on a guess, prune
+        # moves it to the log, and check_run catches it; restoring the line makes the run clean again
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".claude").mkdir()
+            Path(d, ".claude", "dream.toml").write_text('user_tag = "Ana"\nmemory = "memory.md"\nlog = "log.md"\n')
+            Path(d, "memory.md").write_text(self.BEFORE)
+            Path(d, "log.md").write_text(CheckRunTest.LOG)
+            run("prune_memory.py", cwd=d)
+            dropped = self.BEFORE.replace("- Read one paper", "- [RESOLVED 2026-12-06] Read one paper")
+            Path(d, "memory.md").write_text(dropped.replace("2026-11-13)", "2026-11-13) -> no activity in 30 days"))
+            run("prune_memory.py", cwd=d)
+            check = [sys.executable, str(SCRIPTS / "check_run.py"), "--date", "2026-12-06"]
+            r = subprocess.run(check, cwd=d, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 1, r.stdout)
+            self.assertIn("user-stated line dropped", r.stdout)
+            Path(d, "memory.md").write_text(self.BEFORE)
+            r = subprocess.run(check, cwd=d, capture_output=True, text=True)
+            self.assertNotIn("user-stated", r.stdout)
+            dreamconf.snapshot(Path(d, "memory.md")).unlink()
+
+
 class DocDriftTest(unittest.TestCase):
     """SKILL.md and the runner name scripts and numbers that live in code; keep them in step."""
     SKILL = (SCRIPTS.parent / "SKILL.md").read_text()
@@ -253,6 +350,12 @@ class DocDriftTest(unittest.TestCase):
         self.assertIn(check_run.TALLY_FORMAT, self.SKILL)
         self.assertIn("At most %d `DREAM` items are open" % check_run.FLAG_CAP, self.SKILL)
         self.assertIn("%d to %d word" % check_run.STALE_WORDS, self.SKILL)
+
+    def test_provenance_config_keys_are_documented(self):
+        example = (SCRIPTS.parents[1] / "config.example.toml").read_text()
+        for key in ("user_tag", "inferred_tag"):
+            self.assertIn(f"`{key}`", self.SKILL)
+            self.assertIn(f"{key} = ", example)
 
     def test_frontmatter_names_the_skill(self):
         self.assertTrue(self.SKILL.startswith("---\nname: dream\ndescription: "))

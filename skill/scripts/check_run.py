@@ -5,6 +5,8 @@ import argparse
 import datetime
 import re
 import sys
+from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import dreamconf
@@ -83,6 +85,60 @@ def lost_lines(before, after, log_text):
             and l.strip().removeprefix("- ") not in log_text]
 
 
+CLOSED = ("- [RESOLVED", "- [DONE")
+SESSIONS = "## Recent sessions"
+POINTER = re.compile(r"(?:(?:full|old) line|history|detail in)?:?\s*\blog \d{4}-\d{2}-\d{2}\b.*", re.I)  # a stub's log pointer
+EDIT_SHARE = 0.5   # a new line sharing this share of the shorter one's words with a removed line is an edit of it
+
+
+def fact_lines(text):
+    """The open fact lines of a memory file: bullets outside `## Recent sessions`, not yet resolved."""
+    section, out = None, []
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            section = line.rstrip()
+        elif section != SESSIONS and line.startswith("- ") and not line.startswith(CLOSED):
+            out.append(line)
+    return out
+
+
+def edited(a, b):
+    """Whether `a` and `b` are versions of one line: they share, in order, at least EDIT_SHARE of the shorter one's
+    words and at least 3 words, so a short stub left by a demotion still counts as an edit."""
+    words = lambda s: re.findall(r"\w+", POINTER.sub("", s).lower())
+    a, b = words(a), words(b)
+    n = sum(x.size for x in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
+
+
+def provenance_problems(before, after, log_text, user="user", inferred="inferred"):
+    """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory, keeping its tag, unless
+    the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy in memory
+    or the log with a user tag after its ` -> `. A line the run added, rather than edited, must carry a user or
+    inferred tag. `DREAM` flags are exempt: a tag quoted in one neither protects nor needs protecting."""
+    u, inf = dreamconf.user_tag_re(user), dreamconf.inferred_tag_re(inferred)
+    date = lambda tag: tag[-11:-1]
+    old, new = fact_lines(before), [l for l in fact_lines(after) if not l.startswith("- DREAM ")]
+    added = [l for l in new if l not in old]
+    closed = [l for l in after.split("\n") + log_text.split("\n")
+              if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.rsplit(" -> ", 1)[1])]
+    out, have = [], Counter(t for l in new for t in u.findall(l))
+    for line in sorted(old, key=lambda l: l not in new):   # lines still there take their tags first
+        for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):
+            if have[tag] > 0:
+                have[tag] -= 1
+            elif not (any(tag in c for c in closed)
+                      or any(edited(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
+                out.append(f'user-stated line dropped or changed without the user\'s words: "{line[:80]}". Fix: put '
+                           f"it back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")
+    gone = [l for l in old if l not in new]
+    for line in added:
+        if not (u.search(line) or inf.search(line) or any(edited(line, g) for g in gone)):
+            out.append(f'added line has no provenance tag: "{line[:80]}". Fix: end it with ({user} YYYY-MM-DD) if '
+                       f"the user said it, else ({inferred}: <source>).")
+    return out
+
+
 def main():
     conf = dreamconf.load()
     ap = argparse.ArgumentParser(description=__doc__)
@@ -97,8 +153,10 @@ def main():
     mem, log = a.memory.read_text(encoding="utf-8"), a.log.read_text(encoding="utf-8")
     problems = memory_problems(mem) + log_problems(log, a.date)
     if a.before:
+        before = a.before.read_text(encoding="utf-8")
         problems += [f'line removed from memory but not in the log: "{l[:80]}". Fix: add it verbatim to the dream '
-                     "entry (move, never delete)." for l in lost_lines(a.before.read_text(encoding="utf-8"), mem, log)]
+                     "entry (move, never delete)." for l in lost_lines(before, mem, log)]
+        problems += provenance_problems(before, mem, log, conf["user_tag"], conf["inferred_tag"])
     for p in problems:
         print("check_run:", p)
     print(f"[{len(problems)} problems]")
