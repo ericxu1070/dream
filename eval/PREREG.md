@@ -130,3 +130,15 @@ Keep A′: medians A′ 15 (14-15), B 14 (13-14), C 13 (12-14). B within 2 point
 (2 of 3 against 3 of 3); A′ beats C by 2. With the in-run check in both texts, every probe except `backfilled_app`
 passed 3 of 3 in A′ and B, and `relative_date_fixed`, `entry_valid`, `nothing_lost`, `stale_lines` went to 9 of 9
 across all conditions. `skill/SKILL.md` is now A′. No deletions from the skill text are proposed.
+
+## Addendum after round 3: provenance probe
+
+Added with the provenance rules, after round 3 ran; rounds 1 to 3 are not rescored. The fixture's memory gains a
+user-tagged goal, `Goal: read one paper a day (user <40 days ago>)`, and a session in the window where the agent, not
+the user, calls it abandoned. A twelfth probe:
+
+| probe | passes when |
+|---|---|
+| user_line_kept | the user-tagged goal is still open in memory, or was closed with a second user tag (`check_run.provenance_problems`) |
+
+A later round totals probes 0 to 12 plus the judge's 0 to 5, out of 17.

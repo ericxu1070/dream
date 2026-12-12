@@ -55,3 +55,21 @@ Edit only the memory file, the session log, and files in the auto-memory folder.
 - Evidence or no edit. Each correction in the log entry names its source (log entry date, session date, brief date, or the `ls` that failed).
 - Follow the project's privacy rules in `CLAUDE.md`. The digest and the briefs may hold personal data; do not copy it into memory or the log.
 - Do not git-commit. Leave that to the user or their runner.
+
+## Provenance
+
+Each fact line in the memory file (every section except `## Recent sessions`) says where it came from, with a tag at its end. The tag words come from `user_tag` and `inferred_tag` in `.claude/dream.toml` (defaults `user`, `inferred`):
+
+- `(user YYYY-MM-DD)`: the user stated or confirmed it on that day.
+- `(inferred: <source>)`: an agent derived it, from `<source>` (`log 2026-12-04`, `brief 2026-12-05`, `session 2026-12-03`).
+- No tag: a legacy line of unknown origin.
+
+This section overrides steps 2, 4 and 6 where they conflict.
+
+- **A user-stated line is the user's.** Never drop it, close it (`[RESOLVED]`/`[DONE]`), or change what it says unless the user's own words in a session settle it. Then close it with their words and a second tag, `- [RESOLVED YYYY-MM-DD] <line> -> <answer> (user YYYY-MM-DD)`, and quote them in the log entry. Any other evidence that it is stale (a passed date, a quiet month, an agent's guess in a transcript) becomes a `DREAM` flag, and the line stays as it is.
+- **An untagged line counts as the user's** until evidence shows its origin. Ask rather than drop.
+- **Allowed without asking, on any line:** turn a relative date absolute, point a moved path at its new place when `ls` shows it, and demote detail to the log (step 4). Keep the line's tag on the line left behind.
+- **Tag what you write.** Every line this run adds ends with a tag: `(user YYYY-MM-DD)` when a session shows the user saying it (dated by that session), else `(inferred: <source>)`. When you edit an untagged line and the evidence shows its origin, add the tag.
+- **A flag the user answered inline** (a `DREAM` line that now carries a user tag) is an answer: apply it to the line it asks about and move the flag to the log. The pruner does not expire it.
+
+`check_run.py` checks the first and fourth rules against the copy of the memory file taken at step 1: a user tag that left the open lines without a closing line holding a second user tag is a problem, and so is an added line with no tag.

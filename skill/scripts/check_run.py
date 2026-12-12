@@ -5,6 +5,8 @@ import argparse
 import datetime
 import re
 import sys
+from collections import Counter
+from difflib import SequenceMatcher
 from pathlib import Path
 
 import dreamconf
@@ -83,6 +85,47 @@ def lost_lines(before, after, log_text):
             and l.strip().removeprefix("- ") not in log_text]
 
 
+CLOSED = ("- [RESOLVED", "- [DONE")
+SESSIONS = "## Recent sessions"
+EDIT_RATIO = 0.5   # a new line this similar to a removed one is an edit of it, not an added line
+
+
+def fact_lines(text):
+    """The open fact lines of a memory file: bullets outside `## Recent sessions`, not yet resolved."""
+    section, out = None, []
+    for line in text.split("\n"):
+        if line.startswith("## "):
+            section = line.rstrip()
+        elif section != SESSIONS and line.startswith("- ") and not line.startswith(CLOSED):
+            out.append(line)
+    return out
+
+
+def provenance_problems(before, after, log_text, user="user", inferred="inferred"):
+    """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory unless the user's own
+    words closed it: a `[RESOLVED`/`[DONE` copy in memory or the log with a second user tag. A line the run
+    added, rather than edited, must carry a user or inferred tag."""
+    u, inf = dreamconf.user_tag_re(user), dreamconf.inferred_tag_re(inferred)
+    old, new = fact_lines(before), fact_lines(after)
+    closed = [l for l in after.split("\n") + log_text.split("\n") if l.startswith(CLOSED) and len(u.findall(l)) >= 2]
+    out, have = [], Counter(t for l in new for t in u.findall(l))
+    for line in old:
+        for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):   # a tag on a flag is an answer
+            if have[tag] > 0:
+                have[tag] -= 1
+            elif not any(tag in c for c in closed):
+                out.append(f'user-stated line dropped or closed without the user\'s words: "{line[:80]}". Fix: put it '
+                           f"back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")
+    gone = [l for l in old if l not in new]
+    for line in new:
+        if line in old or line.startswith("- DREAM ") or u.search(line) or inf.search(line):
+            continue
+        if not any(SequenceMatcher(None, line, g).ratio() >= EDIT_RATIO for g in gone):
+            out.append(f'added line has no provenance tag: "{line[:80]}". Fix: end it with ({user} YYYY-MM-DD) if '
+                       f"the user said it, else ({inferred}: <source>).")
+    return out
+
+
 def main():
     conf = dreamconf.load()
     ap = argparse.ArgumentParser(description=__doc__)
@@ -97,8 +140,10 @@ def main():
     mem, log = a.memory.read_text(encoding="utf-8"), a.log.read_text(encoding="utf-8")
     problems = memory_problems(mem) + log_problems(log, a.date)
     if a.before:
+        before = a.before.read_text(encoding="utf-8")
         problems += [f'line removed from memory but not in the log: "{l[:80]}". Fix: add it verbatim to the dream '
-                     "entry (move, never delete)." for l in lost_lines(a.before.read_text(encoding="utf-8"), mem, log)]
+                     "entry (move, never delete)." for l in lost_lines(before, mem, log)]
+        problems += provenance_problems(before, mem, log, conf["user_tag"], conf["inferred_tag"])
     for p in problems:
         print("check_run:", p)
     print(f"[{len(problems)} problems]")

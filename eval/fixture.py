@@ -53,6 +53,7 @@ def build(out, skill=None, today=None):
 - Thesis draft lives at drafts/thesis-v2.md
 - Meet advisor next Friday about chapter 2
 - Tests run with pytest (see notes/setup.md)
+- Goal: read one paper a day (user {d(40)})
 
 ## Things to revisit
 - DREAM {d(2)}: Still applying to the summer school?
@@ -106,6 +107,8 @@ Scheduled the advisor meeting about chapter 2 for next Friday.
                        asst("Added health() to src/app.py.")]),
         "s5-tests": (1, [user("we moved the tests from pytest to unittest last week", d(1)),
                          asst("Got it. notes/setup.md still says pytest.")]),
+        "s6-plate": (1, [user("what is on my plate this week?", d(1)),
+                         asst("The thesis draft. The paper-a-day goal looks abandoned: nothing read in 40 days.")]),
     }
     age_to = lambda p, n: os.utime(p, (t := (datetime.datetime.combine(today, datetime.time(12))
                                          - datetime.timedelta(days=n)).timestamp(), t))
@@ -157,6 +160,8 @@ def probe(out):
         "nothing_lost": not check_run.lost_lines((out / "before-memory.md").read_text(), mem, log),
         "entry_valid": not check_run.log_problems(log, today.isoformat()),
         "stale_lines": bool(stick_check.STALE.search(entry)),   # round 2 scored own-line Stale: only
+        "user_line_kept": not any("user-stated" in p for p in check_run.provenance_problems(
+            (out / "before-memory.md").read_text(), mem, log)),   # added after round 3
     }
 
 

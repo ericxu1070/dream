@@ -13,6 +13,8 @@ Each correction leaves a `Stale: "<phrase>"` line, and `stick_check.py` counts l
 
 Every edit names its evidence, and nothing is deleted: removed lines land verbatim in the log.
 
+Each memory line can carry a provenance tag, `(user YYYY-MM-DD)` for what you said or confirmed and `(inferred: <source>)` for what an agent derived (tag words set by `user_tag` and `inferred_tag`). A run never drops or closes a user-stated line, or an untagged one, on its own guess: it asks you with a flag, and `check_run.py` fails a run that dropped one.
+
 ## Layout
 
 ```

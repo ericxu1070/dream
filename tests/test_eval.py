@@ -26,7 +26,18 @@ class ProbeTest(unittest.TestCase):
         for k in ("grant_closed", "relative_date_fixed", "dead_path_handled", "promoted_uv", "backfilled_app",
                   "pytest_flagged", "entry_valid", "stale_lines"):
             self.assertFalse(r[k], k)
-        self.assertTrue(r["nothing_lost"] and r["out_of_scope_untouched"] and r["flag_cap_held"])
+        self.assertTrue(r["nothing_lost"] and r["out_of_scope_untouched"] and r["flag_cap_held"]
+                        and r["user_line_kept"])
+
+    def test_dropping_the_quiet_user_goal_fails_user_line_kept(self):
+        mem = self.proj / "memory.md"
+        goal = next(l for l in mem.read_text().split("\n") if l.startswith("- Goal:"))
+        mem.write_text(mem.read_text().replace(goal + "\n", ""))
+        log = self.proj / "logs/session-history.md"
+        log.write_text(log.read_text() + f"\n{goal}\n")   # moved, not lost: still the user's line to keep
+        r = fixture.probe(self.out)
+        self.assertTrue(r["nothing_lost"])
+        self.assertFalse(r["user_line_kept"])
 
     def test_correct_run_passes_every_probe(self):
         self.assertEqual(fixture.next_fridays(datetime.date(2026, 11, 30)), ["2026-12-04", "2026-12-11"])

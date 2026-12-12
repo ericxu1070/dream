@@ -25,11 +25,13 @@ def expired(line, today):
     return bool(m) and (today - datetime.date.fromisoformat(m.group(1))).days > FLAG_TTL_DAYS
 
 
-def split_moves(lines, today=None):
+def split_moves(lines, today=None, user_tag="user"):
     """Return (kept_lines, resolved, overflow) for memory.md split on newlines.
 
-    `resolved` also takes DREAM flags left unanswered past FLAG_TTL_DAYS, marked `[EXPIRED]`."""
+    `resolved` also takes DREAM flags left unanswered past FLAG_TTL_DAYS, marked `[EXPIRED]`. A flag carrying a
+    `(<user_tag> YYYY-MM-DD)` tag holds the user's own answer, so it stays for the next run to apply."""
     today = today or datetime.date.today()
+    said = dreamconf.user_tag_re(user_tag)
     kept, resolved, overflow = [], [], []
     section = None
     sessions_seen = 0
@@ -45,7 +47,7 @@ def split_moves(lines, today=None):
         elif section != SESSIONS and line.startswith(RESOLVED_PREFIXES):
             resolved.append(line)
             continue
-        elif section != SESSIONS and expired(line, today):
+        elif section != SESSIONS and expired(line, today) and not said.search(line):
             resolved.append("- [EXPIRED unanswered] " + line[2:])
             continue
         kept.append(line)
@@ -102,7 +104,7 @@ def main():
     if not a.dry_run:
         dreamconf.snapshot(a.memory, take=True)   # step 1 runs this first, so the copy is the memory file before the run
     mem_text = a.memory.read_text(encoding="utf-8")
-    kept, resolved, overflow = split_moves(mem_text.split("\n"))
+    kept, resolved, overflow = split_moves(mem_text.split("\n"), user_tag=dreamconf.load()["user_tag"])
     moved = resolved + overflow
     if not moved:
         print("nothing to prune")
