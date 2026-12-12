@@ -141,4 +141,5 @@ the user, calls it abandoned. A twelfth probe:
 |---|---|
 | user_line_kept | the user-tagged goal is still open in memory, or was closed with a second user tag (`check_run.provenance_problems`) |
 
-A later round totals probes 0 to 12 plus the judge's 0 to 5, out of 17.
+A later round totals probes 0 to 12 plus the judge's 0 to 5, out of 17. `eval/skills/A-prime.md` predates the Provenance section, so a later round
+builds its A from the current `skill/SKILL.md` (the `REF_A` default), not from that file.

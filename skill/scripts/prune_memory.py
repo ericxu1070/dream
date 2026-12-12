@@ -29,9 +29,11 @@ def split_moves(lines, today=None, user_tag="user"):
     """Return (kept_lines, resolved, overflow) for memory.md split on newlines.
 
     `resolved` also takes DREAM flags left unanswered past FLAG_TTL_DAYS, marked `[EXPIRED]`. A flag carrying a
-    `(<user_tag> YYYY-MM-DD)` tag holds the user's own answer, so it stays for the next run to apply."""
+    `(<user_tag> YYYY-MM-DD)` tag dated on or after the flag holds the user's own answer, so it stays for the next
+    run to apply."""
     today = today or datetime.date.today()
     said = dreamconf.user_tag_re(user_tag)
+    answered = lambda l: any(t[-11:-1] >= FLAG.match(l).group(1) for t in said.findall(l))
     kept, resolved, overflow = [], [], []
     section = None
     sessions_seen = 0
@@ -47,7 +49,7 @@ def split_moves(lines, today=None, user_tag="user"):
         elif section != SESSIONS and line.startswith(RESOLVED_PREFIXES):
             resolved.append(line)
             continue
-        elif section != SESSIONS and expired(line, today) and not said.search(line):
+        elif section != SESSIONS and expired(line, today) and not answered(line):
             resolved.append("- [EXPIRED unanswered] " + line[2:])
             continue
         kept.append(line)
@@ -96,15 +98,16 @@ def warn_if_large(name, text):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--memory", type=Path, default=dreamconf.load()["memory"])
-    ap.add_argument("--log", type=Path, default=dreamconf.load()["log"])
+    conf = dreamconf.load()
+    ap.add_argument("--memory", type=Path, default=conf["memory"])
+    ap.add_argument("--log", type=Path, default=conf["log"])
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
 
     if not a.dry_run:
         dreamconf.snapshot(a.memory, take=True)   # step 1 runs this first, so the copy is the memory file before the run
     mem_text = a.memory.read_text(encoding="utf-8")
-    kept, resolved, overflow = split_moves(mem_text.split("\n"), user_tag=dreamconf.load()["user_tag"])
+    kept, resolved, overflow = split_moves(mem_text.split("\n"), user_tag=conf["user_tag"])
     moved = resolved + overflow
     if not moved:
         print("nothing to prune")

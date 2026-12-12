@@ -87,7 +87,7 @@ def lost_lines(before, after, log_text):
 
 CLOSED = ("- [RESOLVED", "- [DONE")
 SESSIONS = "## Recent sessions"
-EDIT_RATIO = 0.5   # a new line this similar to a removed one is an edit of it, not an added line
+EDIT_SHARE = 0.5   # a new line sharing this share of the shorter one's words with a removed line is an edit of it
 
 
 def fact_lines(text):
@@ -101,26 +101,37 @@ def fact_lines(text):
     return out
 
 
+def edited(a, b):
+    """Whether `a` and `b` are versions of one line: they share, in order, at least EDIT_SHARE of the shorter one's
+    words and at least 3 words, so a short stub left by a demotion still counts as an edit."""
+    a, b = re.findall(r"\w+", a.lower()), re.findall(r"\w+", b.lower())
+    n = sum(x.size for x in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
+
+
 def provenance_problems(before, after, log_text, user="user", inferred="inferred"):
-    """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory unless the user's own
-    words closed it: a `[RESOLVED`/`[DONE` copy in memory or the log with a second user tag. A line the run
-    added, rather than edited, must carry a user or inferred tag."""
+    """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory, keeping its tag, unless
+    the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy in memory
+    or the log with a user tag after its ` -> `. A line the run added, rather than edited, must carry a user or
+    inferred tag. `DREAM` flags are exempt: a tag quoted in one neither protects nor needs protecting."""
     u, inf = dreamconf.user_tag_re(user), dreamconf.inferred_tag_re(inferred)
-    old, new = fact_lines(before), fact_lines(after)
-    closed = [l for l in after.split("\n") + log_text.split("\n") if l.startswith(CLOSED) and len(u.findall(l)) >= 2]
+    date = lambda tag: tag[-11:-1]
+    old, new = fact_lines(before), [l for l in fact_lines(after) if not l.startswith("- DREAM ")]
+    added = [l for l in new if l not in old]
+    closed = [l for l in after.split("\n") + log_text.split("\n")
+              if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.split(" -> ", 1)[1])]
     out, have = [], Counter(t for l in new for t in u.findall(l))
-    for line in old:
-        for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):   # a tag on a flag is an answer
+    for line in sorted(old, key=lambda l: l not in new):   # lines still there take their tags first
+        for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):
             if have[tag] > 0:
                 have[tag] -= 1
-            elif not any(tag in c for c in closed):
-                out.append(f'user-stated line dropped or closed without the user\'s words: "{line[:80]}". Fix: put it '
-                           f"back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")
+            elif not (any(tag in c for c in closed)
+                      or any(edited(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
+                out.append(f'user-stated line dropped or changed without the user\'s words: "{line[:80]}". Fix: put '
+                           f"it back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")
     gone = [l for l in old if l not in new]
-    for line in new:
-        if line in old or line.startswith("- DREAM ") or u.search(line) or inf.search(line):
-            continue
-        if not any(SequenceMatcher(None, line, g).ratio() >= EDIT_RATIO for g in gone):
+    for line in added:
+        if not (u.search(line) or inf.search(line) or any(edited(line, g) for g in gone)):
             out.append(f'added line has no provenance tag: "{line[:80]}". Fix: end it with ({user} YYYY-MM-DD) if '
                        f"the user said it, else ({inferred}: <source>).")
     return out

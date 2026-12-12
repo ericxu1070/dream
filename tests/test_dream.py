@@ -278,6 +278,28 @@ class ProvenanceTest(unittest.TestCase):
         self.assertEqual(len(p), 1, p)
         self.assertIn('added line has no provenance tag: "- New fact from the brief"', p[0])
 
+    def test_quoting_a_user_line_in_a_flag_does_not_cover_dropping_it(self):
+        goal = "- Read one paper a day from the reading list (Ana 2026-11-13)"
+        after = self.BEFORE.replace(goal, "- DREAM 2026-12-06: Read one paper a day (Ana 2026-11-13) looks dropped?")
+        self.assertIn("user-stated line dropped", " ".join(self.problems(after)))
+        quoted = after.split("\n")   # a tag older than the flag is a quote, not an answer: the flag still expires
+        _, resolved, _ = prune_memory.split_moves(quoted, today=datetime.date(2026, 12, 20), user_tag="Ana")
+        self.assertTrue(any("looks dropped?" in l for l in resolved))
+
+    def test_user_directed_update_and_demotion_to_a_stub_pass(self):
+        long_line = "- Thesis draft lives at drafts/thesis-v2.md " + " ".join(f"detail{i}" for i in range(80))
+        before = self.BEFORE.replace("- Thesis draft lives at drafts/thesis-v2.md", long_line)
+        after = (before.replace("Grant report due 2026-12-03 (Ana 2026-11-01)",
+                                "Grant report due 2026-12-10 (Ana 2026-12-05)")    # the user moved it in a session
+                 .replace(long_line, "- Thesis draft lives at drafts/thesis-v2.md; detail in log 2026-12-06 dream"))
+        self.assertEqual(check_run.provenance_problems(before, after, "", user="Ana"), [])
+
+    def test_a_guessed_closure_does_not_pass_on_old_tags(self):
+        before = self.BEFORE.replace("(Ana 2026-11-01)", "(Ana 2026-10-01) (Ana 2026-11-01)")
+        after = before.replace("- Grant report due", "- [RESOLVED 2026-12-06] Grant report due")
+        after = after.replace("(Ana 2026-11-01)", "(Ana 2026-11-01) -> date passed")
+        self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(before, after, "", "Ana")))
+
     def test_prune_keeps_a_flag_the_user_answered(self):
         lines = self.BEFORE.split("\n")
         kept, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 6), user_tag="Ana")
