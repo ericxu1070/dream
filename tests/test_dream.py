@@ -377,6 +377,19 @@ class ProvenanceTest(unittest.TestCase):
                           '(Ana 2026-12-03)"? -> n (Ana 2026-12-04)\n')
         self.assertIn("- Grant report due", " ".join(check_run.provenance_problems(before, quoted, "", user="Ana")))
 
+    def test_short_lines_edit_by_first_word_and_a_shared_date_is_not_an_edit(self):
+        before = self.BEFORE.replace("- Grant report due 2026-12-03 (Ana 2026-11-01)",
+                                     "- Exam tomorrow (Ana 2026-12-03)\n- Rent due 2026-12-10 (Ana 2026-12-03)")
+        made_absolute = before.replace("- Exam tomorrow (Ana", "- Exam 2026-12-04 (Ana")
+        self.assertEqual(check_run.provenance_problems(before, made_absolute, "", user="Ana"), [])
+        other = (before.replace("- Rent due 2026-12-10 (Ana 2026-12-03)\n", "")
+                 + "- [RESOLVED 2026-12-06] Quiz on 2026-12-10 (Ana 2026-12-03) -> sent (Ana 2026-12-06)\n")
+        self.assertIn("- Rent due", " ".join(check_run.provenance_problems(before, other, "", user="Ana")))
+        dream = before.replace("- Exam tomorrow (Ana 2026-12-03)", "- Dream journal daily (Ana 2026-12-03)")
+        closed = (dream.replace("- Dream journal daily (Ana 2026-12-03)\n", "")
+                  + "- [RESOLVED 2026-12-06] Dream journal daily (Ana 2026-12-03) -> stop (Ana 2026-12-06)\n")
+        self.assertEqual(check_run.provenance_problems(dream, closed, "", user="Ana"), [])
+
     def test_a_line_made_absolute_then_closed_passes(self):
         before = self.BEFORE.replace("due 2026-12-03 (Ana 2026-11-01)", "due next week (Ana 2026-11-01)")
         after = (before.replace("- Grant report due next week (Ana 2026-11-01)\n", "")

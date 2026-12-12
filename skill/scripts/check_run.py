@@ -118,6 +118,19 @@ def edited(a, b):
     return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
 
 
+def same_line(a, b):
+    """`edited()` for user-tagged lines, with their tags already removed: a `YYYY-MM-DD` date counts as one word, at
+    least one shared word must not be a date, and a line under 3 words matches on its first word, so a short line
+    whose relative date was made absolute is still an edit of it."""
+    words = lambda s: re.findall(r"\d{4}-\d{2}-\d{2}|\w+", POINTER.sub("", s).lower())
+    a, b = words(a), words(b)
+    shared = [w for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks() for w in a[m.a:m.a + m.size]]
+    if all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", w) for w in shared):
+        return False
+    short = min(len(a), len(b))
+    return a[0] == b[0] if short < 3 else len(shared) >= max(3, EDIT_SHARE * short)
+
+
 def closes(closed, line, tag, ed):
     """Whether the `[RESOLVED`/`[DONE` line `closed` closes `line`: its text between the bracket and the last ` -> `
     keeps `line`'s tag and holds `line`'s text (case and spacing ignored) or an edit of it by `ed`. A shared tag alone
@@ -125,7 +138,7 @@ def closes(closed, line, tag, ed):
     norm = lambda s: " ".join(s.split()).lower()
     m = re.search(r"\[(?:RESOLVED|DONE)[^\]]*\]\s*", closed)
     head = closed[m.end():].rsplit(" -> ", 1)[0] if m else ""
-    if tag not in head or norm(head).startswith("dream "):
+    if tag not in head or re.match(r"\s*DREAM \d{4}-\d{2}-\d{2}:", head):
         return False
     return norm(line.removeprefix("- ")) in norm(head) or ed(line, head)
 
@@ -142,7 +155,7 @@ def provenance_problems(before, after, log_text, user="user", inferred="inferred
     added = [l for l in new if l not in old]
     closed = [l for l in after.split("\n") + log_text.split("\n")
               if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.rsplit(" -> ", 1)[1])]
-    ed = lambda a, b: edited(u.sub("", a), u.sub("", b))
+    ed = lambda a, b: same_line(u.sub("", a), u.sub("", b))
     out, kept = [], Counter(new)
     for line in old:
         if kept[line] > 0:                                   # still there, word for word
