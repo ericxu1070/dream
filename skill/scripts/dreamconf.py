@@ -11,12 +11,16 @@ ROOT = Path.cwd()
 
 
 FLAG_TTL_DAYS = 7
+_warned = []   # warn once per process
 
 
 def ttl_days(value):
     """`flag_ttl_days` as a whole number of days, at least 1; anything else warns and falls back to the default."""
     if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
         return value
+    if _warned:
+        return FLAG_TTL_DAYS
+    _warned.append(value)
     print(f"warning: flag_ttl_days = {value!r} in .claude/dream.toml is not a whole number of days >= 1; "
           f"using {FLAG_TTL_DAYS}", file=sys.stderr)
     return FLAG_TTL_DAYS

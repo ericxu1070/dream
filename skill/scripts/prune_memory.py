@@ -12,7 +12,7 @@ from pathlib import Path
 import dreamconf
 
 KEEP_SESSIONS = 10
-FLAG_TTL_DAYS = dreamconf.FLAG_TTL_DAYS   # default `flag_ttl_days`: an unanswered DREAM flag older moves to the log
+FLAG_TTL_DAYS = dreamconf.FLAG_TTL_DAYS   # default flag_ttl_days: older unanswered flags go to the log
 MAX_LINES = 60
 MAX_BYTES = 12000
 SESSIONS = "## Recent sessions"

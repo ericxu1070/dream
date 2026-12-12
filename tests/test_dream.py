@@ -195,6 +195,7 @@ class ConfTest(unittest.TestCase):
         import contextlib, io
         for bad in ("seven", -3, 0, 2.5, True):
             err = io.StringIO()
+            dreamconf._warned.clear()
             with contextlib.redirect_stderr(err):
                 self.assertEqual(dreamconf.ttl_days(bad), 7, bad)
             self.assertIn("flag_ttl_days", err.getvalue())
@@ -369,6 +370,18 @@ class ProvenanceTest(unittest.TestCase):
         self.assertIn('dropped or changed without the user\'s words: "- Grant report due', p[0])
         said = after + "- [RESOLVED 2026-12-04] Grant report due  2026-12-03 (Ana 2026-12-03) -> sent (Ana 2026-12-04)\n"
         self.assertEqual(check_run.provenance_problems(before, said, "", user="Ana"), [])   # its own closure passes
+        # nor does a line added this run with the same tag, or a closed flag quoting the line with its tag
+        added = before.replace("- Grant report due 2026-12-03 (Ana 2026-12-03)", "- New lab fact (Ana 2026-12-03)")
+        self.assertIn("- Grant report due", " ".join(check_run.provenance_problems(before, added, "", user="Ana")))
+        quoted = after + ('- [RESOLVED 2026-12-04] DREAM 2026-12-01: drop "Grant report due 2026-12-03 '
+                          '(Ana 2026-12-03)"? -> n (Ana 2026-12-04)\n')
+        self.assertIn("- Grant report due", " ".join(check_run.provenance_problems(before, quoted, "", user="Ana")))
+
+    def test_a_line_made_absolute_then_closed_passes(self):
+        before = self.BEFORE.replace("due 2026-12-03 (Ana 2026-11-01)", "due next week (Ana 2026-11-01)")
+        after = (before.replace("- Grant report due next week (Ana 2026-11-01)\n", "")
+                 + "- [RESOLVED 2026-12-06] Grant report due 2026-12-10 (Ana 2026-11-01) -> sent (Ana 2026-12-06)\n")
+        self.assertEqual(check_run.provenance_problems(before, after, "", user="Ana"), [])
 
     def test_a_reworded_stub_with_a_log_pointer_is_an_edit(self):
         old = "- Config audit 2026-12-06: three steps still open: install the tarball, check the train years, trim a line"

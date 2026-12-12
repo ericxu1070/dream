@@ -118,18 +118,23 @@ def edited(a, b):
     return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
 
 
-def closes(closed, line):
-    """Whether the `[RESOLVED`/`[DONE` line `closed` closes `line`: its text before the last ` -> `, minus the
-    bullet and the bracket prefix, contains `line`'s text (case and spacing ignored). A tag alone does not count."""
+def closes(closed, line, tag, ed):
+    """Whether the `[RESOLVED`/`[DONE` line `closed` closes `line`: its text between the bracket and the last ` -> `
+    keeps `line`'s tag and holds `line`'s text (case and spacing ignored) or an edit of it by `ed`. A shared tag alone
+    does not count, nor does a closed `DREAM` flag that quotes the line."""
     norm = lambda s: " ".join(s.split()).lower()
-    head = re.sub(r"^\s*(?:- )?\[(?:RESOLVED|DONE)[^\]]*\]\s*", "", closed.rsplit(" -> ", 1)[0])
-    return norm(line.removeprefix("- ")) in norm(head)
+    m = re.search(r"\[(?:RESOLVED|DONE)[^\]]*\]\s*", closed)
+    head = closed[m.end():].rsplit(" -> ", 1)[0] if m else ""
+    if tag not in head or norm(head).startswith("dream "):
+        return False
+    return norm(line.removeprefix("- ")) in norm(head) or ed(line, head)
 
 
 def provenance_problems(before, after, log_text, user="user", inferred="inferred"):
     """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory, keeping its tag, unless
-    the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy in memory
-    or the log with a user tag after its ` -> `. A line the run added, rather than edited, must carry a user or
+    the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy of that
+    line (see `closes`) in memory or the log with a user tag after its ` -> `. Lines match by text, never by a shared
+    tag: tags are left out when judging an edit. A line the run added, rather than edited, must carry a user or
     inferred tag. `DREAM` flags are exempt: a tag quoted in one neither protects nor needs protecting."""
     u, inf = dreamconf.user_tag_re(user), dreamconf.inferred_tag_re(inferred)
     date = lambda tag: tag[-11:-1]
@@ -137,18 +142,21 @@ def provenance_problems(before, after, log_text, user="user", inferred="inferred
     added = [l for l in new if l not in old]
     closed = [l for l in after.split("\n") + log_text.split("\n")
               if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.rsplit(" -> ", 1)[1])]
-    out, have = [], Counter(t for l in new for t in u.findall(l))
-    for line in sorted(old, key=lambda l: l not in new):   # lines still there take their tags first
+    ed = lambda a, b: edited(u.sub("", a), u.sub("", b))
+    out, kept = [], Counter(new)
+    for line in old:
+        if kept[line] > 0:                                   # still there, word for word
+            kept[line] -= 1
+            continue
         for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):
-            if have[tag] > 0:
-                have[tag] -= 1
-            elif not (any(closes(c, line) for c in closed)
-                      or any(edited(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
+            if not (any(tag in l and ed(line, l) for l in added)                    # edited, tag kept
+                    or any(closes(c, line, tag, ed) for c in closed)
+                    or any(ed(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
                 out.append(f'user-stated line dropped or changed without the user\'s words: "{line[:80]}". Fix: put '
                            f"it back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")
     gone = [l for l in old if l not in new]
     for line in added:
-        if not (u.search(line) or inf.search(line) or any(edited(line, g) for g in gone)):
+        if not (u.search(line) or inf.search(line) or any(ed(line, g) for g in gone)):
             out.append(f'added line has no provenance tag: "{line[:80]}". Fix: end it with ({user} YYYY-MM-DD) if '
                        f"the user said it, else ({inferred}: <source>).")
     return out
