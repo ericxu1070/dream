@@ -63,7 +63,7 @@ class PruneTest(unittest.TestCase):
         _, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 4))
         self.assertTrue(resolved[0].startswith("- [EXPIRED, default applies] DREAM 2026-11-20: Drop"))
         self.assertTrue(resolved[1].startswith("- [EXPIRED unanswered] DREAM 2026-11-20: Fix"))
-        for spelled in ('"no default"', "`no default`", "none", "Nothing changes"):
+        for spelled in ('"no default"', "`no default`", "none", "Nothing changes", "n/a", "no change", "keep it"):
             self.assertEqual(prune_memory.expiry_tag(f"- DREAM 2026-11-20: q? Default: {spelled}."),
                              "[EXPIRED unanswered]", spelled)
         self.assertEqual(prune_memory.expiry_tag("- DREAM 2026-11-20: q? default: drop it."),
@@ -73,7 +73,8 @@ class PruneTest(unittest.TestCase):
         kept, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 4), ttl=30)
         self.assertEqual(resolved, [])
         answered = lines[1] + " -> y (user 2026-11-22)"   # answered inline: never expires, default or not
-        kept, resolved, _ = prune_memory.split_moves(["## Things to revisit", answered], today=datetime.date(2026, 12, 4))
+        kept, resolved, _ = prune_memory.split_moves(["## Things to revisit", answered],
+                                                     today=datetime.date(2026, 12, 4))
         self.assertEqual((kept, resolved), (["## Things to revisit", answered], []))
         with tempfile.TemporaryDirectory() as d:
             Path(d, ".claude").mkdir()
@@ -240,6 +241,8 @@ class CheckRunTest(unittest.TestCase):
         p = check_run.memory_problems(mem)
         self.assertEqual(len(p), 1)
         self.assertIn("flag missing Evidence, Default:", p[0])
+        inline = "## Things to revisit\n- DREAM 2026-11-20: still on? -> y (user 2026-11-22)\n"
+        self.assertEqual(check_run.memory_problems(inline), [])   # answered inline: applied, not rewritten
 
     def test_missing_entry_bad_tally_and_long_stale_phrase(self):
         self.assertIn("no `## [2026-12-07] dream", check_run.log_problems(self.LOG, "2026-12-07")[0])

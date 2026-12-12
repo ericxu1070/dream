@@ -19,7 +19,7 @@ SESSIONS = "## Recent sessions"
 RESOLVED_PREFIXES = ("- [RESOLVED", "- [DONE")
 FLAG = re.compile(r"^- DREAM (\d{4}-\d{2}-\d{2}):")
 DEFAULT = re.compile(r"\bDefault:\W*(\w+(?: \w+)?)", re.I)
-NO_DEFAULT = ("no default", "none", "nothing", "nothing changes")
+NO_DEFAULT = ("no default", "none", "nothing", "no change", "keep")
 
 
 def expired(line, today, ttl=FLAG_TTL_DAYS):
@@ -30,7 +30,8 @@ def expired(line, today, ttl=FLAG_TTL_DAYS):
 def expiry_tag(line):
     """`[EXPIRED, default applies]` for a flag that names a default, so the next dream run applies it."""
     found = DEFAULT.findall(line)   # the last one is the flag's own; earlier ones are in its question text
-    has_default = bool(found) and not any(found[-1].lower().startswith(n) for n in NO_DEFAULT)
+    word = found[-1].lower() if found else ""
+    has_default = word not in ("", "n") and not any(word.startswith(n) for n in NO_DEFAULT)   # "n" is n/a
     return "[EXPIRED, default applies]" if has_default else "[EXPIRED unanswered]"
 
 
@@ -41,8 +42,6 @@ def split_moves(lines, today=None, ttl=FLAG_TTL_DAYS, user_tag="user"):
     `(<user_tag> YYYY-MM-DD)` tag dated on or after the flag holds the user's own answer, so it stays for the next
     run to apply."""
     today = today or datetime.date.today()
-    said = dreamconf.user_tag_re(user_tag)
-    answered = lambda l: any(t[-11:-1] >= FLAG.match(l).group(1) for t in said.findall(l))
     kept, resolved, overflow = [], [], []
     section = None
     sessions_seen = 0
@@ -58,7 +57,7 @@ def split_moves(lines, today=None, ttl=FLAG_TTL_DAYS, user_tag="user"):
         elif section != SESSIONS and line.startswith(RESOLVED_PREFIXES):
             resolved.append(line)
             continue
-        elif section != SESSIONS and expired(line, today, ttl) and not answered(line):
+        elif section != SESSIONS and expired(line, today, ttl) and not dreamconf.answered_inline(line, user_tag):
             resolved.append(f"- {expiry_tag(line)} " + line[2:])
             continue
         kept.append(line)

@@ -31,7 +31,7 @@ RELATIVE = re.compile(
     r"|\b(?:\d+|a|one|two|three) (?:days?|weeks?|months?) (?:ago|from now)\b", re.I)
 
 
-def memory_problems(text):
+def memory_problems(text, user="user"):
     out, section, n_open = [], None, 0
     for line in text.split("\n"):
         if line.startswith("## "):
@@ -42,10 +42,11 @@ def memory_problems(text):
         if section == REVISIT and OPEN_FLAG.match(line):
             n_open += 1
             missing = ", ".join(p.rstrip(":") for p in FLAG_PARTS if p not in line)
-            if missing:
-                out.append(f'flag missing {missing}: "{line[:80]}". Fix: rewrite it in place (date it '
-                           "today, keep the old date as `(held since ...)`, put the old line in the log entry) as `- DREAM YYYY-MM-DD: <question>? Proposed: "
-                           "<action>. Evidence: <file>. Default: <action or no default>.`")
+            if missing and not dreamconf.answered_inline(line, user):   # an inline answer is applied, not rewritten
+                out.append(f'flag missing {missing}: "{line[:80]}". Fix: rewrite it in place (date it today, keep '
+                           "the old date as `(held since ...)`, put the old line in the log entry) as `- DREAM "
+                           "YYYY-MM-DD: <question>? Proposed: <action>. Evidence: <file>. Default: <action or no "
+                           "default>.`")
         m = RELATIVE.search(line)
         if m and not line.startswith(("- [RESOLVED", "- [DONE")):
             out.append(f'relative date "{m.group(0)}" in memory: "{line[:80]}". Fix: rewrite it as an absolute date '
@@ -157,7 +158,7 @@ def main():
 
     a.before = a.before or dreamconf.snapshot(a.memory)
     mem, log = a.memory.read_text(encoding="utf-8"), a.log.read_text(encoding="utf-8")
-    problems = memory_problems(mem) + log_problems(log, a.date)
+    problems = memory_problems(mem, conf["user_tag"]) + log_problems(log, a.date)
     if a.before:
         before = a.before.read_text(encoding="utf-8")
         problems += [f'line removed from memory but not in the log: "{l[:80]}". Fix: add it verbatim to the dream '

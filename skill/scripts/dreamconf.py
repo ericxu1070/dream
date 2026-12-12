@@ -55,6 +55,12 @@ def inferred_tag_re(word):
     return re.compile(rf"\({re.escape(word)}: [^)]+\)")
 
 
+def answered_inline(line, user_tag="user"):
+    """True for a `- DREAM YYYY-MM-DD:` flag carrying a user tag dated on or after the flag: the user's own answer."""
+    m = re.match(r"- DREAM (\d{4}-\d{2}-\d{2}):", line)
+    return bool(m) and any(t[-11:-1] >= m.group(1) for t in user_tag_re(user_tag).findall(line))
+
+
 DREAM_ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] dream \|", re.M)
 
 
