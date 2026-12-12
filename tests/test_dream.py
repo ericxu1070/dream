@@ -386,6 +386,12 @@ class ProvenanceTest(unittest.TestCase):
                          ("Call Bo next week", "Call Bo 2026-12-10"), ("Submit SOP tomorrow", "Submit SOP 2026-12-04")]:
             self.assertTrue(check_run.same_line(old, new), old)
         self.assertFalse(check_run.same_line("Email Bo", "Email the registrar about fees"))
+        for old, new in [("Exam in two weeks", "Exam 2026-12-17"), ("Rent due in 3 days", "Rent due 2026-12-06"),
+                         ("Exam tomorrow", "Exam Friday at 3pm in room B"),
+                         ("Grant report due 2026-12-03 to the program office", "Grant report cancelled"),
+                         ("Config audit 2026-12-06: three steps still open: install the tarball, check the train "
+                          "years, trim a line", 'Config audit: 3 open. Full line: log 2026-12-12 "dream".')]:
+            self.assertTrue(check_run.same_line(old, new), old)
         other = (before.replace("- Rent due 2026-12-10 (Ana 2026-12-03)\n", "")
                  + "- [RESOLVED 2026-12-06] Quiz on 2026-12-10 (Ana 2026-12-03) -> sent (Ana 2026-12-06)\n")
         self.assertIn("- Rent due", " ".join(check_run.provenance_problems(before, other, "", user="Ana")))

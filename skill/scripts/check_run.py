@@ -119,19 +119,20 @@ def edited(a, b):
 
 
 def same_line(a, b):
-    """`edited()` for user-tagged lines, with their tags already removed: a `YYYY-MM-DD` date counts as one word, at
-    least one shared word must not be a date. A short pair (the shorter under 5 words) is an edit when the first
-    word matches and the longer loses at most 2 words, so `Call Bo next week` -> `Call Bo 2026-12-10` counts."""
-    words = lambda s: re.findall(r"\d{4}-\d{2}-\d{2}|\w+", POINTER.sub("", s).lower())
+    """`edited()` for user-tagged lines, with their tags already removed. Dates (`YYYY-MM-DD`) and relative dates
+    (`RELATIVE`) are left out first, so making a date absolute is no change and a shared date never makes two lines
+    one. A short pair (the shorter under 5 words) is an edit when the first word matches and they share 2 words, or
+    all of the shorter; a longer pair uses `edited()`'s rule."""
+    undated = lambda s: RELATIVE.sub(" ", re.sub(r"\d{4}-\d{2}-\d{2}", " ", POINTER.sub("", s)))
+    words = lambda s: re.findall(r"\w+", undated(s).lower())
     a, b = words(a), words(b)
-    shared = [w for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks() for w in a[m.a:m.a + m.size]]
-    plain = [w for w in shared if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", w)]
-    if not plain:
+    if not a or not b:
         return False
+    n = sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
     short = min(len(a), len(b))
     if short < 5:
-        return a[0] == b[0] and len(plain) >= max(len(a), len(b)) - 2
-    return len(shared) >= max(3, EDIT_SHARE * short)
+        return a[0] == b[0] and n >= min(2, short)
+    return n >= max(3, EDIT_SHARE * short)
 
 
 def closes(closed, line, tag, ed):
