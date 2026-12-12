@@ -299,6 +299,13 @@ class ProvenanceTest(unittest.TestCase):
         after = before.replace("- Grant report due", "- [RESOLVED 2026-12-06] Grant report due")
         after = after.replace("(Ana 2026-11-01)", "(Ana 2026-11-01) -> date passed")
         self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(before, after, "", "Ana")))
+        arrow = self.BEFORE.replace("Grant report due", "Switch pip -> uv; grant report due")
+        guessed = arrow.replace("- Switch", "- [RESOLVED 2026-12-06] Switch").replace("11-01)", "11-01) -> quiet")
+        self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(arrow, guessed, "", "Ana")))
+
+    def test_a_reworded_stub_with_a_log_pointer_is_an_edit(self):
+        old = "- Config audit 2026-12-06: three steps still open: install the tarball, check the train years, trim a line"
+        self.assertTrue(check_run.edited('- Config audit: 3 steps open. Full line: log 2026-12-12 "dream".', old))
 
     def test_prune_keeps_a_flag_the_user_answered(self):
         lines = self.BEFORE.split("\n")

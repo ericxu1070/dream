@@ -87,6 +87,7 @@ def lost_lines(before, after, log_text):
 
 CLOSED = ("- [RESOLVED", "- [DONE")
 SESSIONS = "## Recent sessions"
+POINTER = re.compile(r"(?:(?:full|old) line|history|detail in)?:?\s*\blog \d{4}-\d{2}-\d{2}\b.*", re.I)  # a stub's log pointer
 EDIT_SHARE = 0.5   # a new line sharing this share of the shorter one's words with a removed line is an edit of it
 
 
@@ -104,7 +105,8 @@ def fact_lines(text):
 def edited(a, b):
     """Whether `a` and `b` are versions of one line: they share, in order, at least EDIT_SHARE of the shorter one's
     words and at least 3 words, so a short stub left by a demotion still counts as an edit."""
-    a, b = re.findall(r"\w+", a.lower()), re.findall(r"\w+", b.lower())
+    words = lambda s: re.findall(r"\w+", POINTER.sub("", s).lower())
+    a, b = words(a), words(b)
     n = sum(x.size for x in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
     return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
 
@@ -119,7 +121,7 @@ def provenance_problems(before, after, log_text, user="user", inferred="inferred
     old, new = fact_lines(before), [l for l in fact_lines(after) if not l.startswith("- DREAM ")]
     added = [l for l in new if l not in old]
     closed = [l for l in after.split("\n") + log_text.split("\n")
-              if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.split(" -> ", 1)[1])]
+              if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.rsplit(" -> ", 1)[1])]
     out, have = [], Counter(t for l in new for t in u.findall(l))
     for line in sorted(old, key=lambda l: l not in new):   # lines still there take their tags first
         for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):
