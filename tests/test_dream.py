@@ -357,6 +357,12 @@ class DocDriftTest(unittest.TestCase):
             self.assertIn(f"`{key}`", self.SKILL)
             self.assertIn(f"{key} = ", example)
 
+    def test_untrusted_input_rule_is_kept(self):
+        # Third-party text (briefs, email) must never become memory on its own; a rewrite must keep the rule.
+        self.assertIn("## Untrusted input", self.SKILL)
+        self.assertIn("is not evidence", self.SKILL)
+        self.assertIn("overrides every step", self.SKILL)
+
     def test_frontmatter_names_the_skill(self):
         self.assertTrue(self.SKILL.startswith("---\nname: dream\ndescription: "))
 
