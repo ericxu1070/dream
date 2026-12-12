@@ -17,6 +17,7 @@ STALE_WORDS = (3, 8)
 REVISIT = "## Things to revisit"
 FLAG = re.compile(r"^- DREAM\b(?! \d{4}-\d{2}-\d{2}:)")   # a DREAM flag without its `DREAM YYYY-MM-DD:` prefix
 OPEN_FLAG = re.compile(r"^- DREAM \d{4}-\d{2}-\d{2}:")
+FLAG_PARTS = ("Proposed:", "Evidence:", "Default:")   # what makes a flag answerable with `y` or `n`
 ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] (\S+) \|")
 TALLY = re.compile(r"^Tally: corrected \d+, demoted \d+, promoted \d+, reverted \d+, flagged \d+, backfilled \d+, "
                    r"recurred \d+ \(window \d+ days, \d+ sessions\)$")
@@ -30,7 +31,7 @@ RELATIVE = re.compile(
     r"|\b(?:\d+|a|one|two|three) (?:days?|weeks?|months?) (?:ago|from now)\b", re.I)
 
 
-def memory_problems(text):
+def memory_problems(text, user="user"):
     out, section, n_open = [], None, 0
     for line in text.split("\n"):
         if line.startswith("## "):
@@ -40,6 +41,12 @@ def memory_problems(text):
             out.append(f'flag without a date: "{line[:80]}". Fix: write it as `- DREAM YYYY-MM-DD: <question>`.')
         if section == REVISIT and OPEN_FLAG.match(line):
             n_open += 1
+            missing = ", ".join(p.rstrip(":") for p in FLAG_PARTS if p not in line)
+            if missing and not dreamconf.answered_inline(line, user):   # an inline answer is applied, not rewritten
+                out.append(f'flag missing {missing}: "{line[:80]}". Fix: rewrite it in place (date it today, keep '
+                           "the old date as `(held since ...)`, put the old line in the log entry) as `- DREAM "
+                           "YYYY-MM-DD: <question>? Proposed: <action>. Evidence: <file>. Default: <action or no "
+                           "default>.`")
         m = RELATIVE.search(line)
         if m and not line.startswith(("- [RESOLVED", "- [DONE")):
             out.append(f'relative date "{m.group(0)}" in memory: "{line[:80]}". Fix: rewrite it as an absolute date '
@@ -111,10 +118,40 @@ def edited(a, b):
     return n >= max(3, EDIT_SHARE * min(len(a), len(b)))
 
 
+def same_line(a, b):
+    """`edited()` for user-tagged lines, with their tags already removed. Dates (`YYYY-MM-DD`) and relative dates
+    (`RELATIVE`) are left out first, so making a date absolute is no change and a shared date never makes two lines
+    one. A short pair (the shorter under 5 words) is an edit when the first word matches and they share 2 words, or
+    all of the shorter; a longer pair uses `edited()`'s rule."""
+    undated = lambda s: RELATIVE.sub(" ", re.sub(r"\d{4}-\d{2}-\d{2}", " ", POINTER.sub("", s)))
+    words = lambda s: re.findall(r"\w+", undated(s).lower())
+    a, b = words(a), words(b)
+    if not a or not b:
+        return False
+    n = sum(m.size for m in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks())
+    short = min(len(a), len(b))
+    if short < 5:
+        return a[0] == b[0] and n >= min(2, short)
+    return n >= max(3, EDIT_SHARE * short)
+
+
+def closes(closed, line, tag, ed):
+    """Whether the `[RESOLVED`/`[DONE` line `closed` closes `line`: its text between the bracket and the last ` -> `
+    keeps `line`'s tag and holds `line`'s text (case and spacing ignored) or an edit of it by `ed`. A shared tag alone
+    does not count, nor does a closed `DREAM` flag that quotes the line."""
+    norm = lambda s: " ".join(s.split()).lower()
+    m = re.search(r"\[(?:RESOLVED|DONE)[^\]]*\]\s*", closed)
+    head = closed[m.end():].rsplit(" -> ", 1)[0] if m else ""
+    if tag not in head or re.match(r"\s*DREAM \d{4}-\d{2}-\d{2}:", head):
+        return False
+    return norm(line.removeprefix("- ")) in norm(head) or ed(line, head)
+
+
 def provenance_problems(before, after, log_text, user="user", inferred="inferred"):
     """A user-stated line (one with a `(<user> YYYY-MM-DD)` tag) must stay open in memory, keeping its tag, unless
-    the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy in memory
-    or the log with a user tag after its ` -> `. A line the run added, rather than edited, must carry a user or
+    the user's own words changed it: an edited line with a newer user tag, or a `[RESOLVED`/`[DONE` copy of that
+    line (see `closes`) in memory or the log with a user tag after its ` -> `. Lines match by text, never by a shared
+    tag: tags are left out when judging an edit. A line the run added, rather than edited, must carry a user or
     inferred tag. `DREAM` flags are exempt: a tag quoted in one neither protects nor needs protecting."""
     u, inf = dreamconf.user_tag_re(user), dreamconf.inferred_tag_re(inferred)
     date = lambda tag: tag[-11:-1]
@@ -122,18 +159,21 @@ def provenance_problems(before, after, log_text, user="user", inferred="inferred
     added = [l for l in new if l not in old]
     closed = [l for l in after.split("\n") + log_text.split("\n")
               if ("[RESOLVED" in l or "[DONE" in l) and " -> " in l and u.search(l.rsplit(" -> ", 1)[1])]
-    out, have = [], Counter(t for l in new for t in u.findall(l))
-    for line in sorted(old, key=lambda l: l not in new):   # lines still there take their tags first
+    ed = lambda a, b: same_line(u.sub("", a), u.sub("", b))
+    out, kept = [], Counter(new)
+    for line in old:
+        if kept[line] > 0:                                   # still there, word for word
+            kept[line] -= 1
+            continue
         for tag in ([] if line.startswith("- DREAM ") else u.findall(line)):
-            if have[tag] > 0:
-                have[tag] -= 1
-            elif not (any(tag in c for c in closed)
-                      or any(edited(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
+            if not (any(tag in l and ed(line, l) for l in added)                    # edited, tag kept
+                    or any(closes(c, line, tag, ed) for c in closed)
+                    or any(ed(line, l) and any(date(t) > date(tag) for t in u.findall(l)) for l in added)):
                 out.append(f'user-stated line dropped or changed without the user\'s words: "{line[:80]}". Fix: put '
                            f"it back with its tag {tag}; if you think it is done or wrong, ask with a DREAM flag.")
     gone = [l for l in old if l not in new]
     for line in added:
-        if not (u.search(line) or inf.search(line) or any(edited(line, g) for g in gone)):
+        if not (u.search(line) or inf.search(line) or any(ed(line, g) for g in gone)):
             out.append(f'added line has no provenance tag: "{line[:80]}". Fix: end it with ({user} YYYY-MM-DD) if '
                        f"the user said it, else ({inferred}: <source>).")
     return out
@@ -151,7 +191,7 @@ def main():
 
     a.before = a.before or dreamconf.snapshot(a.memory)
     mem, log = a.memory.read_text(encoding="utf-8"), a.log.read_text(encoding="utf-8")
-    problems = memory_problems(mem) + log_problems(log, a.date)
+    problems = memory_problems(mem, conf["user_tag"]) + log_problems(log, a.date)
     if a.before:
         before = a.before.read_text(encoding="utf-8")
         problems += [f'line removed from memory but not in the log: "{l[:80]}". Fix: add it verbatim to the dream '

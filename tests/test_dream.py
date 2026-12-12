@@ -56,6 +56,35 @@ class PruneTest(unittest.TestCase):
         self.assertIn("- DREAM 2026-11-27: new question?", kept)   # 7 days old: kept
         self.assertIn("- plain item 2026-11-01", kept)            # only DREAM flags expire
 
+    def test_expired_flag_with_a_default_is_tagged_and_ttl_comes_from_config(self):
+        lines = ["## Things to revisit",
+                 "- DREAM 2026-11-20: Drop the x line? Proposed: drop it. Evidence: a.md. Default: drop it to the log.",
+                 "- DREAM 2026-11-20: Fix the y row? Proposed: fix it. Evidence: b.md. Default: no default."]
+        _, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 4))
+        self.assertTrue(resolved[0].startswith("- [EXPIRED, default applies] DREAM 2026-11-20: Drop"))
+        self.assertTrue(resolved[1].startswith("- [EXPIRED unanswered] DREAM 2026-11-20: Fix"))
+        for spelled in ('"no default"', "`no default`", "none", "Nothing changes", "n/a", "no change", "keep it"):
+            self.assertEqual(prune_memory.expiry_tag(f"- DREAM 2026-11-20: q? Default: {spelled}."),
+                             "[EXPIRED unanswered]", spelled)
+        self.assertEqual(prune_memory.expiry_tag("- DREAM 2026-11-20: q? default: drop it."),
+                         "[EXPIRED, default applies]")
+        self.assertEqual(prune_memory.expiry_tag("- DREAM 2026-11-20: Is the default: x? Proposed: a. "
+                                                 "Evidence: b. Default: no default."), "[EXPIRED unanswered]")
+        kept, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 4), ttl=30)
+        self.assertEqual(resolved, [])
+        answered = lines[1] + " -> y (user 2026-11-22)"   # answered inline: never expires, default or not
+        kept, resolved, _ = prune_memory.split_moves(["## Things to revisit", answered],
+                                                     today=datetime.date(2026, 12, 4))
+        self.assertEqual((kept, resolved), (["## Things to revisit", answered], []))
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".claude").mkdir()
+            Path(d, ".claude", "dream.toml").write_text("flag_ttl_days = 30\n")
+            mem, log = Path(d, "memory.md"), Path(d, "log.md")
+            mem.write_text("\n".join(lines) + "\n")
+            log.write_text("# Log\n")
+            out = run("prune_memory.py", "--memory", str(mem), "--log", str(log), "--dry-run", cwd=d)
+            self.assertIn("nothing to prune", out)
+
 
 class DigestTest(unittest.TestCase):
     def write_session(self, d, name, records):
@@ -162,6 +191,25 @@ class StickTest(unittest.TestCase):
 
 
 class ConfTest(unittest.TestCase):
+    def test_bad_flag_ttl_days_warns_and_falls_back(self):
+        import contextlib, io
+        for bad in ("seven", -3, 0, 2.5, True):
+            err = io.StringIO()
+            dreamconf._warned.clear()
+            with contextlib.redirect_stderr(err):
+                self.assertEqual(dreamconf.ttl_days(bad), 7, bad)
+            self.assertIn("flag_ttl_days", err.getvalue())
+        self.assertEqual(dreamconf.ttl_days(14), 14)
+        with tempfile.TemporaryDirectory() as d:   # end to end: a bad value does not crash a script
+            Path(d, ".claude").mkdir()
+            Path(d, ".claude", "dream.toml").write_text('flag_ttl_days = "seven"\n')
+            Path(d, "memory.md").write_text("# M\n")
+            Path(d, "log.md").write_text("# Log\n")
+            r = subprocess.run([sys.executable, str(SCRIPTS / "prune_memory.py"), "--memory", "memory.md", "--log",
+                                "log.md", "--dry-run"], cwd=d, capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("using 7", r.stderr)
+
     def test_profiles_map_to_claude_transcript_dirs(self):
         with tempfile.TemporaryDirectory() as d:
             Path(d, ".claude").mkdir()
@@ -193,7 +241,8 @@ class CheckRunTest(unittest.TestCase):
                       "(window 2 days, 3 sessions)", ""])
 
     def test_clean_run_has_no_problems(self):
-        mem = "## Things to revisit\n- DREAM 2026-12-06: still on?\n- due 2026-12-11\n"
+        mem = ("## Things to revisit\n- DREAM 2026-12-06: Drop the x line? Proposed: drop it. Evidence: a.md. "
+               "Default: no default.\n- due 2026-12-11\n")
         self.assertEqual(check_run.memory_problems(mem), [])
         self.assertEqual(check_run.log_problems(self.LOG, "2026-12-06"), [])
 
@@ -205,6 +254,14 @@ class CheckRunTest(unittest.TestCase):
         self.assertIn('relative date "next Friday"', p)
         self.assertIn("flag without a date", p)
         self.assertNotIn("tomorrow", p)                          # resolved items are the pruner's
+
+    def test_flag_without_proposal_evidence_or_default_is_reported(self):
+        mem = "## Things to revisit\n- DREAM 2026-12-06: Keep or drop? Proposed: drop it.\n"
+        p = check_run.memory_problems(mem)
+        self.assertEqual(len(p), 1)
+        self.assertIn("flag missing Evidence, Default:", p[0])
+        inline = "## Things to revisit\n- DREAM 2026-11-20: still on? -> y (user 2026-11-22)\n"
+        self.assertEqual(check_run.memory_problems(inline), [])   # answered inline: applied, not rewritten
 
     def test_missing_entry_bad_tally_and_long_stale_phrase(self):
         self.assertIn("no `## [2026-12-07] dream", check_run.log_problems(self.LOG, "2026-12-07")[0])
@@ -302,6 +359,52 @@ class ProvenanceTest(unittest.TestCase):
         arrow = self.BEFORE.replace("Grant report due", "Switch pip -> uv; grant report due")
         guessed = arrow.replace("- Switch", "- [RESOLVED 2026-12-06] Switch").replace("11-01)", "11-01) -> quiet")
         self.assertIn("user-stated line dropped", " ".join(check_run.provenance_problems(arrow, guessed, "", "Ana")))
+
+    def test_a_closed_reply_does_not_mask_an_unrelated_dropped_line_with_the_same_date(self):
+        before = self.BEFORE.replace("(Ana 2026-11-01)", "(Ana 2026-12-03)")
+        flag = "- DREAM 2026-11-20: keep the reading group? yes (Ana 2026-11-22)"
+        after = (before.replace("- Grant report due 2026-12-03 (Ana 2026-12-03)\n", "")   # dropped, no user words
+                 .replace(flag, "- [RESOLVED 2026-12-03] DREAM 2026-11-20: keep the reading group? -> n (Ana 2026-12-03)"))
+        p = check_run.provenance_problems(before, after, "", user="Ana")
+        self.assertEqual(len(p), 1, p)
+        self.assertIn('dropped or changed without the user\'s words: "- Grant report due', p[0])
+        said = after + "- [RESOLVED 2026-12-04] Grant report due  2026-12-03 (Ana 2026-12-03) -> sent (Ana 2026-12-04)\n"
+        self.assertEqual(check_run.provenance_problems(before, said, "", user="Ana"), [])   # its own closure passes
+        # nor does a line added this run with the same tag, or a closed flag quoting the line with its tag
+        added = before.replace("- Grant report due 2026-12-03 (Ana 2026-12-03)", "- New lab fact (Ana 2026-12-03)")
+        self.assertIn("- Grant report due", " ".join(check_run.provenance_problems(before, added, "", user="Ana")))
+        quoted = after + ('- [RESOLVED 2026-12-04] DREAM 2026-12-01: drop "Grant report due 2026-12-03 '
+                          '(Ana 2026-12-03)"? -> n (Ana 2026-12-04)\n')
+        self.assertIn("- Grant report due", " ".join(check_run.provenance_problems(before, quoted, "", user="Ana")))
+
+    def test_short_lines_edit_by_first_word_and_a_shared_date_is_not_an_edit(self):
+        before = self.BEFORE.replace("- Grant report due 2026-12-03 (Ana 2026-11-01)",
+                                     "- Exam tomorrow (Ana 2026-12-03)\n- Rent due 2026-12-10 (Ana 2026-12-03)")
+        made_absolute = before.replace("- Exam tomorrow (Ana", "- Exam 2026-12-04 (Ana")
+        self.assertEqual(check_run.provenance_problems(before, made_absolute, "", user="Ana"), [])
+        for old, new in [("Advisor meeting next week", "Advisor meeting 2026-12-14"),
+                         ("Call Bo next week", "Call Bo 2026-12-10"), ("Submit SOP tomorrow", "Submit SOP 2026-12-04")]:
+            self.assertTrue(check_run.same_line(old, new), old)
+        self.assertFalse(check_run.same_line("Email Bo", "Email the registrar about fees"))
+        for old, new in [("Exam in two weeks", "Exam 2026-12-17"), ("Rent due in 3 days", "Rent due 2026-12-06"),
+                         ("Exam tomorrow", "Exam Friday at 3pm in room B"),
+                         ("Grant report due 2026-12-03 to the program office", "Grant report cancelled"),
+                         ("Config audit 2026-12-06: three steps still open: install the tarball, check the train "
+                          "years, trim a line", 'Config audit: 3 open. Full line: log 2026-12-12 "dream".')]:
+            self.assertTrue(check_run.same_line(old, new), old)
+        other = (before.replace("- Rent due 2026-12-10 (Ana 2026-12-03)\n", "")
+                 + "- [RESOLVED 2026-12-06] Quiz on 2026-12-10 (Ana 2026-12-03) -> sent (Ana 2026-12-06)\n")
+        self.assertIn("- Rent due", " ".join(check_run.provenance_problems(before, other, "", user="Ana")))
+        dream = before.replace("- Exam tomorrow (Ana 2026-12-03)", "- Dream journal daily (Ana 2026-12-03)")
+        closed = (dream.replace("- Dream journal daily (Ana 2026-12-03)\n", "")
+                  + "- [RESOLVED 2026-12-06] Dream journal daily (Ana 2026-12-03) -> stop (Ana 2026-12-06)\n")
+        self.assertEqual(check_run.provenance_problems(dream, closed, "", user="Ana"), [])
+
+    def test_a_line_made_absolute_then_closed_passes(self):
+        before = self.BEFORE.replace("due 2026-12-03 (Ana 2026-11-01)", "due next week (Ana 2026-11-01)")
+        after = (before.replace("- Grant report due next week (Ana 2026-11-01)\n", "")
+                 + "- [RESOLVED 2026-12-06] Grant report due 2026-12-10 (Ana 2026-11-01) -> sent (Ana 2026-12-06)\n")
+        self.assertEqual(check_run.provenance_problems(before, after, "", user="Ana"), [])
 
     def test_a_reworded_stub_with_a_log_pointer_is_an_edit(self):
         old = "- Config audit 2026-12-06: three steps still open: install the tarball, check the train years, trim a line"

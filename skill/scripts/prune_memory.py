@@ -12,28 +12,36 @@ from pathlib import Path
 import dreamconf
 
 KEEP_SESSIONS = 10
-FLAG_TTL_DAYS = 7      # an unanswered DREAM flag older than this moves to the log and frees its slot
+FLAG_TTL_DAYS = dreamconf.FLAG_TTL_DAYS   # default flag_ttl_days: older unanswered flags go to the log
 MAX_LINES = 60
 MAX_BYTES = 12000
 SESSIONS = "## Recent sessions"
 RESOLVED_PREFIXES = ("- [RESOLVED", "- [DONE")
 FLAG = re.compile(r"^- DREAM (\d{4}-\d{2}-\d{2}):")
+DEFAULT = re.compile(r"\bDefault:\W*(\w+(?: \w+)?)", re.I)
+NO_DEFAULT = ("no default", "none", "nothing", "no change", "keep")
 
 
-def expired(line, today):
+def expired(line, today, ttl=FLAG_TTL_DAYS):
     m = FLAG.match(line)
-    return bool(m) and (today - datetime.date.fromisoformat(m.group(1))).days > FLAG_TTL_DAYS
+    return bool(m) and (today - datetime.date.fromisoformat(m.group(1))).days > ttl
 
 
-def split_moves(lines, today=None, user_tag="user"):
+def expiry_tag(line):
+    """`[EXPIRED, default applies]` for a flag that names a default, so the next dream run applies it."""
+    found = DEFAULT.findall(line)   # the last one is the flag's own; earlier ones are in its question text
+    word = found[-1].lower() if found else ""
+    has_default = word not in ("", "n") and not any(word.startswith(n) for n in NO_DEFAULT)   # "n" is n/a
+    return "[EXPIRED, default applies]" if has_default else "[EXPIRED unanswered]"
+
+
+def split_moves(lines, today=None, ttl=FLAG_TTL_DAYS, user_tag="user"):
     """Return (kept_lines, resolved, overflow) for memory.md split on newlines.
 
-    `resolved` also takes DREAM flags left unanswered past FLAG_TTL_DAYS, marked `[EXPIRED]`. A flag carrying a
+    `resolved` also takes DREAM flags left unanswered past `ttl` days, marked `[EXPIRED ...]`. A flag carrying a
     `(<user_tag> YYYY-MM-DD)` tag dated on or after the flag holds the user's own answer, so it stays for the next
     run to apply."""
     today = today or datetime.date.today()
-    said = dreamconf.user_tag_re(user_tag)
-    answered = lambda l: any(t[-11:-1] >= FLAG.match(l).group(1) for t in said.findall(l))
     kept, resolved, overflow = [], [], []
     section = None
     sessions_seen = 0
@@ -49,8 +57,8 @@ def split_moves(lines, today=None, user_tag="user"):
         elif section != SESSIONS and line.startswith(RESOLVED_PREFIXES):
             resolved.append(line)
             continue
-        elif section != SESSIONS and expired(line, today) and not answered(line):
-            resolved.append("- [EXPIRED unanswered] " + line[2:])
+        elif section != SESSIONS and expired(line, today, ttl) and not dreamconf.answered_inline(line, user_tag):
+            resolved.append(f"- {expiry_tag(line)} " + line[2:])
             continue
         kept.append(line)
     return kept, resolved, overflow
@@ -107,7 +115,7 @@ def main():
     if not a.dry_run:
         dreamconf.snapshot(a.memory, take=True)   # step 1 runs this first, so the copy is the memory file before the run
     mem_text = a.memory.read_text(encoding="utf-8")
-    kept, resolved, overflow = split_moves(mem_text.split("\n"), user_tag=conf["user_tag"])
+    kept, resolved, overflow = split_moves(mem_text.split("\n"), ttl=conf["flag_ttl_days"], user_tag=conf["user_tag"])
     moved = resolved + overflow
     if not moved:
         print("nothing to prune")

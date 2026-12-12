@@ -1,12 +1,29 @@
 """Load .claude/dream.toml from the project root (the current directory). Every key is optional."""
 import datetime
 import re
+import sys
 import tempfile
 import time
 import tomllib
 from pathlib import Path
 
 ROOT = Path.cwd()
+
+
+FLAG_TTL_DAYS = 7
+_warned = []   # warn once per process
+
+
+def ttl_days(value):
+    """`flag_ttl_days` as a whole number of days, at least 1; anything else warns and falls back to the default."""
+    if isinstance(value, int) and not isinstance(value, bool) and value >= 1:
+        return value
+    if _warned:
+        return FLAG_TTL_DAYS
+    _warned.append(value)
+    print(f"warning: flag_ttl_days = {value!r} in .claude/dream.toml is not a whole number of days >= 1; "
+          f"using {FLAG_TTL_DAYS}", file=sys.stderr)
+    return FLAG_TTL_DAYS
 
 
 def load():
@@ -26,6 +43,7 @@ def load():
         "briefs": cfg.get("briefs"),
         "user_tag": cfg.get("user_tag", "user"),           # `(user YYYY-MM-DD)`: the user stated or confirmed it
         "inferred_tag": cfg.get("inferred_tag", "inferred"),  # `(inferred: <source>)`: an agent derived it
+        "flag_ttl_days": ttl_days(cfg.get("flag_ttl_days", FLAG_TTL_DAYS)),
     }
 
 
@@ -52,6 +70,12 @@ def user_tag_re(word):
 def inferred_tag_re(word):
     """Matches a provenance tag `(<word>: <source>)`: an agent derived the line from <source>."""
     return re.compile(rf"\({re.escape(word)}: [^)]+\)")
+
+
+def answered_inline(line, user_tag="user"):
+    """True for a `- DREAM YYYY-MM-DD:` flag carrying a user tag dated on or after the flag: the user's own answer."""
+    m = re.match(r"- DREAM (\d{4}-\d{2}-\d{2}):", line)
+    return bool(m) and any(t[-11:-1] >= m.group(1) for t in user_tag_re(user_tag).findall(line))
 
 
 DREAM_ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] dream \|", re.M)
