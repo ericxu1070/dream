@@ -17,6 +17,7 @@ STALE_WORDS = (3, 8)
 REVISIT = "## Things to revisit"
 FLAG = re.compile(r"^- DREAM\b(?! \d{4}-\d{2}-\d{2}:)")   # a DREAM flag without its `DREAM YYYY-MM-DD:` prefix
 OPEN_FLAG = re.compile(r"^- DREAM \d{4}-\d{2}-\d{2}:")
+FLAG_PARTS = ("Proposed:", "Evidence:", "Default:")   # what makes a flag answerable with `y` or `n`
 ENTRY = re.compile(r"^## \[(\d{4}-\d{2}-\d{2})\] (\S+) \|")
 TALLY = re.compile(r"^Tally: corrected \d+, demoted \d+, promoted \d+, reverted \d+, flagged \d+, backfilled \d+, "
                    r"recurred \d+ \(window \d+ days, \d+ sessions\)$")
@@ -40,6 +41,11 @@ def memory_problems(text):
             out.append(f'flag without a date: "{line[:80]}". Fix: write it as `- DREAM YYYY-MM-DD: <question>`.')
         if section == REVISIT and OPEN_FLAG.match(line):
             n_open += 1
+            missing = ", ".join(p.rstrip(":") for p in FLAG_PARTS if p not in line)
+            if missing:
+                out.append(f'flag missing {missing}: "{line[:80]}". Fix: rewrite it in place (date it '
+                           "today, keep the old date as `(held since ...)`, put the old line in the log entry) as `- DREAM YYYY-MM-DD: <question>? Proposed: "
+                           "<action>. Evidence: <file>. Default: <action or no default>.`")
         m = RELATIVE.search(line)
         if m and not line.startswith(("- [RESOLVED", "- [DONE")):
             out.append(f'relative date "{m.group(0)}" in memory: "{line[:80]}". Fix: rewrite it as an absolute date '

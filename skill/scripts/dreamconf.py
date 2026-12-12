@@ -26,6 +26,7 @@ def load():
         "briefs": cfg.get("briefs"),
         "user_tag": cfg.get("user_tag", "user"),           # `(user YYYY-MM-DD)`: the user stated or confirmed it
         "inferred_tag": cfg.get("inferred_tag", "inferred"),  # `(inferred: <source>)`: an agent derived it
+        "flag_ttl_days": max(1, int(cfg.get("flag_ttl_days", 7))),
     }
 
 

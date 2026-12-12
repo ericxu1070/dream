@@ -6,3 +6,4 @@ profiles = ["~/.claude"]              # Claude Code config dirs whose transcript
 worktrees = []                        # optional: globs of git worktree paths of this project, e.g. ["~/orca/workspaces/<repo>/*"]
 user_tag = "user"                     # provenance tag for lines the user stated or confirmed: `(user YYYY-MM-DD)`
 inferred_tag = "inferred"             # provenance tag for lines an agent derived: `(inferred: <source>)`
+flag_ttl_days = 7                     # optional: days an unanswered DREAM flag stays open before it expires (its default, if any, then applies)

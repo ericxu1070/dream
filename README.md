@@ -7,7 +7,7 @@ A Claude Code skill that keeps an agent's long-term memory honest. Run it once a
 3. fixes lines that drifted (passed deadlines, finished tasks, dead paths, relative dates like "next Friday" turned absolute), demotes long or historical lines to an append-only log,
 4. promotes things you had to say twice into a feedback memory note,
 5. writes the session-log entry for any session that changed files without logging itself,
-6. flags what it could not settle as one-word questions for you (at most 3 open; a flag unanswered for 7 days expires to the log).
+6. searches the project for the answer before it asks; what it still cannot settle becomes a yes/no question with its proposed answer, evidence, and a default (at most 3 open; reply `y`, `n`, or your own answer; a flag unanswered for `flag_ttl_days`, default 7, expires to the log and its default applies).
 
 Each correction leaves a `Stale: "<phrase>"` line, and `stick_check.py` counts later sessions that still say it, so you can see whether corrections hold. A runner can call `transcript_digest.py --gate` first and skip the model pass (exit 3) when no session since the last run wrote inside the project or the auto-memory folder.
 

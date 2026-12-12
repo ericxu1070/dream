@@ -56,6 +56,34 @@ class PruneTest(unittest.TestCase):
         self.assertIn("- DREAM 2026-11-27: new question?", kept)   # 7 days old: kept
         self.assertIn("- plain item 2026-11-01", kept)            # only DREAM flags expire
 
+    def test_expired_flag_with_a_default_is_tagged_and_ttl_comes_from_config(self):
+        lines = ["## Things to revisit",
+                 "- DREAM 2026-11-20: Drop the x line? Proposed: drop it. Evidence: a.md. Default: drop it to the log.",
+                 "- DREAM 2026-11-20: Fix the y row? Proposed: fix it. Evidence: b.md. Default: no default."]
+        _, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 4))
+        self.assertTrue(resolved[0].startswith("- [EXPIRED, default applies] DREAM 2026-11-20: Drop"))
+        self.assertTrue(resolved[1].startswith("- [EXPIRED unanswered] DREAM 2026-11-20: Fix"))
+        for spelled in ('"no default"', "`no default`", "none", "Nothing changes"):
+            self.assertEqual(prune_memory.expiry_tag(f"- DREAM 2026-11-20: q? Default: {spelled}."),
+                             "[EXPIRED unanswered]", spelled)
+        self.assertEqual(prune_memory.expiry_tag("- DREAM 2026-11-20: q? default: drop it."),
+                         "[EXPIRED, default applies]")
+        self.assertEqual(prune_memory.expiry_tag("- DREAM 2026-11-20: Is the default: x? Proposed: a. "
+                                                 "Evidence: b. Default: no default."), "[EXPIRED unanswered]")
+        kept, resolved, _ = prune_memory.split_moves(lines, today=datetime.date(2026, 12, 4), ttl=30)
+        self.assertEqual(resolved, [])
+        answered = lines[1] + " -> y (user 2026-11-22)"   # answered inline: never expires, default or not
+        kept, resolved, _ = prune_memory.split_moves(["## Things to revisit", answered], today=datetime.date(2026, 12, 4))
+        self.assertEqual((kept, resolved), (["## Things to revisit", answered], []))
+        with tempfile.TemporaryDirectory() as d:
+            Path(d, ".claude").mkdir()
+            Path(d, ".claude", "dream.toml").write_text("flag_ttl_days = 30\n")
+            mem, log = Path(d, "memory.md"), Path(d, "log.md")
+            mem.write_text("\n".join(lines) + "\n")
+            log.write_text("# Log\n")
+            out = run("prune_memory.py", "--memory", str(mem), "--log", str(log), "--dry-run", cwd=d)
+            self.assertIn("nothing to prune", out)
+
 
 class DigestTest(unittest.TestCase):
     def write_session(self, d, name, records):
@@ -193,7 +221,8 @@ class CheckRunTest(unittest.TestCase):
                       "(window 2 days, 3 sessions)", ""])
 
     def test_clean_run_has_no_problems(self):
-        mem = "## Things to revisit\n- DREAM 2026-12-06: still on?\n- due 2026-12-11\n"
+        mem = ("## Things to revisit\n- DREAM 2026-12-06: Drop the x line? Proposed: drop it. Evidence: a.md. "
+               "Default: no default.\n- due 2026-12-11\n")
         self.assertEqual(check_run.memory_problems(mem), [])
         self.assertEqual(check_run.log_problems(self.LOG, "2026-12-06"), [])
 
@@ -205,6 +234,12 @@ class CheckRunTest(unittest.TestCase):
         self.assertIn('relative date "next Friday"', p)
         self.assertIn("flag without a date", p)
         self.assertNotIn("tomorrow", p)                          # resolved items are the pruner's
+
+    def test_flag_without_proposal_evidence_or_default_is_reported(self):
+        mem = "## Things to revisit\n- DREAM 2026-12-06: Keep or drop? Proposed: drop it.\n"
+        p = check_run.memory_problems(mem)
+        self.assertEqual(len(p), 1)
+        self.assertIn("flag missing Evidence, Default:", p[0])
 
     def test_missing_entry_bad_tally_and_long_stale_phrase(self):
         self.assertIn("no `## [2026-12-07] dream", check_run.log_problems(self.LOG, "2026-12-07")[0])
