@@ -128,6 +128,20 @@ def parse_session(path, writes=None, commands=None):
             if not isinstance(r, dict) or r.get("isSidechain") or r.get("isMeta"):
                 continue
             kind = r.get("type")
+            if kind == "event_msg" and writes is not None:
+                event = r.get("payload") or {}
+                item = event.get("item") or {}
+                cmd = item.get("command")
+                if (event.get("type") == "item_completed" and item.get("type") == "CommandExecution"
+                        and item.get("exit_code") == 0 and isinstance(cmd, list) and len(cmd) >= 3
+                        and cmd[1] in ("-lc", "-c") and isinstance(cmd[2], str)):
+                    if commands is not None:
+                        commands.append(cmd[2])
+                    for target in redirect_targets(cmd[2]):
+                        dest = str(Path(item.get("cwd") or dreamconf.ROOT) / Path(target).expanduser())
+                        if dest not in writes:
+                            writes.append(dest)
+                continue
             if kind == "response_item":
                 item = r.get("payload") or {}
                 if item.get("type") != "message":

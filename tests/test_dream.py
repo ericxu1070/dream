@@ -487,8 +487,12 @@ class CodexSessions(unittest.TestCase):
                                  "payload": {"type": "message", "role": role, "content": [
                                      {"type": "output_text" if role == "assistant" else "input_text",
                                       "text": text}]}})
+                rows.append({"type": "event_msg", "payload": {"type": "item_completed", "item": {
+                    "type": "CommandExecution", "cwd": str(root), "exit_code": 0,
+                    "command": ["bash", "-lc", "echo ok > record.md"], "aggregated_output": "hidden"}}})
                 (folder / f"rollout-{name}.jsonl").write_text("\n".join(map(json.dumps, rows)))
             out = run("transcript_digest.py", cwd=root)
+            self.assertIn("wrote: record.md", out)
             self.assertIn("H: remember here", out)
             self.assertIn("A: noted", out)
             for excluded in ("other", "hidden", "AGENTS.md"):
