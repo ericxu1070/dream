@@ -470,5 +470,31 @@ class DocDriftTest(unittest.TestCase):
         self.assertTrue(self.SKILL.startswith("---\nname: dream\ndescription: "))
 
 
+class CodexSessions(unittest.TestCase):
+    def test_scope_roles_and_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / ".claude").mkdir()
+            (root / ".claude/dream.toml").write_text('codex_profiles = ["profile"]')
+            folder = root / "profile/sessions/2026/12/17"
+            folder.mkdir(parents=True)
+            for name, cwd in [("here", root), ("other", root.parent)]:
+                rows = [{"type": "session_meta", "payload": {"cwd": str(cwd)}}]
+                for role, text in [("user", "# AGENTS.md instructions for /tmp"),
+                                   ("developer", "hidden"), ("user", "remember " + name),
+                                   ("assistant", "noted")]:
+                    rows.append({"type": "response_item", "timestamp": "2026-12-17T00:00:00Z",
+                                 "payload": {"type": "message", "role": role, "content": [
+                                     {"type": "output_text" if role == "assistant" else "input_text",
+                                      "text": text}]}})
+                (folder / f"rollout-{name}.jsonl").write_text("\n".join(map(json.dumps, rows)))
+            out = run("transcript_digest.py", cwd=root)
+            self.assertIn("H: remember here", out)
+            self.assertIn("A: noted", out)
+            for excluded in ("other", "hidden", "AGENTS.md"):
+                self.assertNotIn(excluded, out)
+            self.assertIn("1 new Codex", run("transcript_digest.py", "--gate", cwd=root))
+
+
 if __name__ == "__main__":
     unittest.main()

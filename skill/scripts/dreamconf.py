@@ -38,6 +38,8 @@ def load():
     return {
         "memory": ROOT / cfg.get("memory", "memory.md"),
         "log": ROOT / cfg.get("log", "logs/session-history.md"),
+        "codex_sessions": [Path(h).expanduser() / "sessions" for h in cfg.get("codex_profiles", [])],
+        "worktrees": [Path(w).expanduser() for w in cfg.get("worktrees", [])],
         "transcript_dirs": [pr / slug(ROOT) for pr in projects] + extra,
         "memory_dirs": [pr / slug(ROOT) / "memory" for pr in projects],
         "briefs": cfg.get("briefs"),

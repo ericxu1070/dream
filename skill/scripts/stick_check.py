@@ -44,9 +44,8 @@ def main():
         return 0
 
     cutoff = time.time() - (a.days + 1) * 86400
-    dirs = a.project_dir or conf["transcript_dirs"]
     sessions = []
-    for p in (p for d in dirs if d.is_dir() for p in d.glob("*.jsonl") if p.stat().st_mtime >= cutoff):
+    for p in TD.recent_files(conf, a.project_dir, cutoff):
         ts, entries = TD.parse_session(p)
         first = next((t for r, t in entries if r == "H"), None)
         if not ts or first is None or first.startswith(TD.HEADLESS):

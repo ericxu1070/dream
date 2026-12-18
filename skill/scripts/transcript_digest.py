@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print a compact digest of recent Claude Code sessions: human messages, each turn's final reply, and the
+"""Print a compact digest of recent Claude Code and Codex sessions: human messages, each turn's final reply, and the
 files each session wrote. `--gate` prints only whether a dream run has anything to read (exit 0) or not (exit 3)."""
 import argparse
 import json
@@ -93,6 +93,25 @@ def written_paths(content, commands=None):
     return out
 
 
+def recent_files(conf, override, cutoff):
+    files = {p.resolve() for d in override or conf["transcript_dirs"]
+             for p in d.glob("*.jsonl") if p.stat().st_mtime >= cutoff}
+    for root in [] if override else conf["codex_sessions"]:
+        for p in root.glob("*/*/*/rollout-*.jsonl"):
+            if p.stat().st_mtime < cutoff:
+                continue
+            try:
+                with p.open(encoding="utf-8") as f:
+                    meta = json.loads(f.readline())
+                cwd = Path(meta["payload"]["cwd"])
+                if meta["type"] == "session_meta" and (cwd == dreamconf.ROOT or any(
+                        cwd.match(str(w)) for w in conf["worktrees"])):
+                    files.add(p.resolve())
+            except (ValueError, KeyError, TypeError, OSError):
+                continue
+    return sorted(files, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def parse_session(path, writes=None, commands=None):
     """Return (first_timestamp, [(role, text)]) streaming the file; role is 'H' or 'A'.
 
@@ -109,6 +128,16 @@ def parse_session(path, writes=None, commands=None):
             if not isinstance(r, dict) or r.get("isSidechain") or r.get("isMeta"):
                 continue
             kind = r.get("type")
+            if kind == "response_item":
+                item = r.get("payload") or {}
+                if item.get("type") != "message":
+                    continue
+                kind = item.get("role")
+                body = "\n".join(c.get("text", "") for c in item.get("content", [])
+                                 if c.get("type") in ("input_text", "output_text"))
+                if body.lstrip().startswith(("# AGENTS.md instructions", "<environment_context>", "<turn_aborted>")):
+                    continue
+                r["message"] = {"content": [{"type": "text", "text": body}]}
             if kind not in ("user", "assistant"):
                 continue
             msg = r.get("message")
@@ -189,9 +218,7 @@ def main():
         log = conf["log"]
         a.days = dreamconf.window_days(log.read_text(encoding="utf-8")) if log.exists() else 8
     cutoff = time.time() - a.days * 86400
-    dirs = a.project_dir or conf["transcript_dirs"]
-    files = [p for d in dirs if d.is_dir() for p in d.glob("*.jsonl") if p.stat().st_mtime >= cutoff]
-    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    files = recent_files(conf, a.project_dir, cutoff)
 
     sessions, all_writes, all_commands, last_dream = [], set(), [], 0.0
     for p in files:
@@ -224,10 +251,12 @@ def main():
         return p != log_path and (p.is_relative_to(root) or any(p.is_relative_to(d) for d in mem_dirs))
     n_writing = sum(s[4] > last_dream and any(counts(w) for w in s[3]) for s in sessions)
 
+    # Codex shell edits have no reliable file list. Include read-only decisions too.
+    n_codex = sum(s[0].startswith("rollout-") and s[4] > last_dream for s in sessions)
     if a.gate:
-        print(f"window {a.days:g} days: {len(sessions)} sessions, {n_writing} wrote project files since the last run, "
+        print(f"window {a.days:g} days: {len(sessions)} sessions, {n_codex} new Codex, {n_writing} wrote project files since the last run, "
               f"{len(unexplained)} unexplained auto-memory changes")
-        return 0 if n_writing or unexplained else 3
+        return 0 if n_writing or n_codex or unexplained else 3
 
     footer_room = 120
     remaining = a.max_chars - footer_room
